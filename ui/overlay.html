@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Pet Gấu</title>
+<link rel="stylesheet" href="fonts/mali.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  canvas { position: absolute; left: 0; top: 0; }
+  #bear { z-index: 2; will-change: transform; }
+  .food { transform-origin: 50% 90%; animation: drop .45s cubic-bezier(.3, 0, .6, 1) backwards; }
+  @keyframes drop {
+    0% { translate: 0 -34px; scale: .5; opacity: 0; }
+    55% { translate: 0 0; scale: 1.12 .82; opacity: 1; }
+    78% { translate: 0 -7px; scale: 1; }
+    100% { translate: 0 0; scale: 1; }
+  }
+</style>
+<body><canvas id="bear"></canvas>
+<script type="module" src="overlay.js"></script>
+</body>
+</html>

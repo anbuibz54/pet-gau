@@ -1,0 +1,41 @@
+# TINH CHỈNH PET GẤU
+# Sửa số, lưu lại, rồi thoát và mở lại Pet Gấu.
+# Xoá tệp này thì lần mở sau app sẽ tạo lại bản mặc định.
+
+# --- Vòng đời ---
+# Số món phải ăn để từ gầy nhom thành no căng.
+foods_to_full = 40
+# Số phút để từ no căng xẹp về gầy nhom.
+hunger_minutes = 25
+# Tua nhanh thời gian (đói, gãi bụng, ngủ, giơ bảng). 1 = bình thường, 30 = để thử.
+speed = 1
+# Đang ngủ mà độ no xuống tới mức này (0..1) thì dậy đi tìm đồ ăn.
+wake_at = 0.1
+# Nằm gãi bụng bao nhiêu giây rồi mới ngủ.
+scratch_seconds = 75
+# Trung bình bao nhiêu giây ợ một cái.
+burp_every_seconds = 14
+
+# --- Đồ ăn ---
+# Rê chuột bao xa (điểm ảnh) thì rơi một món.
+travel_per_food = 700
+# Tối đa bao nhiêu món nằm trên màn hình cùng lúc.
+max_foods = 5
+# Món không được ăn thì biến mất sau bao nhiêu giây.
+food_lifetime_seconds = 25
+# Nhai một món mất bao nhiêu giây.
+chew_seconds = 1.6
+
+# --- Di chuyển (điểm ảnh mỗi giây) ---
+walk_speed = 32
+trot_speed = 210
+
+# --- Bảng lời nhắn ---
+# Trung bình bao nhiêu phút giơ bảng một lần.
+sign_every_minutes = 12
+# Giơ trong bao nhiêu giây.
+sign_seconds = 9
+
+# --- Hình ---
+# Cỡ của gấu. 1 = cao khoảng 185 điểm ảnh.
+size = 0.8

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Lời nhắn của gấu</title>
+<link rel="stylesheet" href="fonts/mali.css">
+<style>
+  :root { --cream: #FFF3D1; --ink: #1b1712; --blue: #9BC2EF; --tan: #D7C79A; }
+  * { box-sizing: border-box; font: inherit; color: inherit; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--cream); color: var(--ink);
+    font: 600 15px/1.45 Mali, "Segoe UI", sans-serif; }
+  header { padding: 18px 22px 10px; }
+  h1 { margin: 0; font-size: 22px; }
+  p { margin: 2px 0 0; font-size: 14px; }
+  ul { flex: 1; overflow: auto; margin: 0; padding: 6px 22px 12px; list-style: none; }
+  li { display: flex; gap: 8px; margin-bottom: 8px; }
+  input { flex: 1; min-width: 0; padding: 8px 12px; background: #fff; border: 2px solid var(--ink); border-radius: 10px; }
+  button { padding: 8px 14px; background: #fff; border: 2px solid var(--ink); border-radius: 10px; cursor: pointer; white-space: nowrap; }
+  button:hover { background: var(--tan); }
+  button.main { background: var(--blue); }
+  button.main:hover { background: #82b0e6; }
+  :focus-visible { outline: 3px solid #4d86c9; outline-offset: 1px; }
+  footer { display: flex; align-items: center; gap: 10px; padding: 12px 22px 18px; border-top: 2px solid var(--ink); }
+  #note { flex: 1; font-size: 14px; }
+</style>
+<body>
+<header><h1>Lời nhắn của gấu</h1><p>Thỉnh thoảng gấu sẽ giơ một câu trong danh sách này.</p></header>
+<ul id="list"></ul>
+<footer><button id="add">Thêm câu</button><span id="note" role="status"></span><button id="save" class="main">Lưu</button></footer>
+<script type="module" src="messages.js"></script>
+</body>
+</html>

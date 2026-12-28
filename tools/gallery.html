@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><title>Pet Gấu – xem dáng</title>
+<!-- Art review only; not shipped in the app. Serve the repo root and open /tools/gallery.html -->
+<link rel="stylesheet" href="/ui/fonts/mali.css">
+<style>body{margin:0;background:#fff;font:12px sans-serif}#g{display:flex;flex-wrap:wrap}figure{margin:0;text-align:center}canvas{display:block}</style>
+<div id="g"></div>
+<script type="module">
+import { drawBear, drawFood, FOODS } from '/ui/bear.js';
+await document.fonts.load('600 20px Mali', 'aạơ');
+const g = document.getElementById('g');
+function cell(label, w, h, paint, z = 1) {
+  const f = document.createElement('figure'), c = document.createElement('canvas');
+  c.width = w * z; c.height = h * z; f.append(c, label); g.append(f);
+  const x = c.getContext('2d'); x.scale(z, z); x.translate(w / 2, h - 14); paint(x);
+}
+const q = new URLSearchParams(location.search), set = q.get('set') || 'all';
+const B = (label, o, w = 380, h = 240) => cell(label, w, h, (x) => drawBear(x, o));
+if (set === 'all' || set === 'grow') for (const f of [0, .15, .3, .45, .6, .8, 1]) B('idle ' + f, { pose: 'idle', f, t: 1 }, 290);
+if (set === 'all' || set === 'pose') {
+  for (const f of [0, .5, 1]) { B('walk ' + f, { pose: 'walk', f, t: .3 }, 290); B('trot ' + f, { pose: 'trot', f, t: .1, dir: 1 }, 290); B('chew ' + f, { pose: 'chew', f, t: .35 }, 290); }
+  for (const f of [1, .5, .1]) { B('scratch ' + f, { pose: 'scratch', f, t: .3 }); B('sleep ' + f, { pose: 'sleep', f, t: 2 }); }
+  B('lie', { pose: 'lie', f: 1, t: .5 }); B('burp', { pose: 'burp', f: 1, t: .5 }); B('wake', { pose: 'wake', f: .1, t: .9 }); B('pet', { pose: 'pet', f: .4, t: 1.2 });
+  const long = 'Vợ ơi, uống nước đi nhé! Chiều nay anh về sớm nấu cơm cho em, nhớ nghỉ mắt một chút nha';
+  B('sign', { pose: 'sign', f: .5, t: 1, text: 'Yêu vợ nhất trên đời!' }, 320, 330); B('sign', { pose: 'sign', f: 0, t: 1, text: long }, 320, 330); B('sign', { pose: 'sign', f: 1, t: 1, text: 'Nhớ em' }, 320, 330);
+  for (const k of FOODS) cell(k, 70, 70, (x) => drawFood(x, k));
+}
+if (set === 'sign') for (const [i, text] of ['iu vợ nhìu', 'vợ iu dễ huông', 'siu iu vợ nuôn'].entries()) B(text, { pose: 'sign', f: i / 2, t: 1, text }, 330, 300);
+if (set === 'compare') {   // the GIF's own frame beside each pose, same scale
+  document.body.style.background = '#fff';
+  const im = new Image(); im.src = '/reference/bear.gif'; await im.decode();
+  const Z = 1.5, gif = () => { const b = document.createElement('div'); b.style.flexBasis = '100%'; g.append(b); cell('gif gốc', 200, 226, (x) => { x.imageSmoothingEnabled = false; x.drawImage(im, -180, -306); }, Z); };
+  const P = (label, o, w = 262, h = 226) => cell(label, w, h, (x) => drawBear(x, o), Z);
+  gif(); P('đứng (giống gif)', { pose: 'idle', f: .5, t: 3 }); P('vỗ bụng', { pose: 'idle', f: .5, t: .35 }); P('gầy nhom', { pose: 'idle', f: 0, t: 1 }); P('đói', { pose: 'idle', f: .2, t: 1 });
+  gif(); P('hơi no', { pose: 'idle', f: .7, t: 3 }); P('no căng', { pose: 'idle', f: 1, t: 3 }); P('đi', { pose: 'walk', f: 0, t: .3 }); P('chạy tới đồ ăn', { pose: 'trot', f: .4, t: .1, dir: 1 });
+  gif(); P('nhai', { pose: 'chew', f: .1, t: .35 }); P('nhai', { pose: 'chew', f: .5, t: .35, food: 'strawberry' }); P('đi, no căng', { pose: 'walk', f: 1, t: .3 }); P('được xoa', { pose: 'pet', f: .5, t: 1.2 }, 262, 260);
+  gif(); P('gãi bụng', { pose: 'scratch', f: 1, t: .4 }, 344); P('ợ', { pose: 'burp', f: 1, t: .6 }, 344); P('ngủ', { pose: 'sleep', f: .8, t: 2 }, 344); P('ngủ dậy', { pose: 'wake', f: .1, t: .9 }, 262);
+  gif(); P('giơ bảng', { pose: 'sign', f: 0, t: 1, text: 'iu vợ nhìu' }, 262, 300); P('giơ bảng', { pose: 'sign', f: .5, t: 1, text: 'vợ iu dễ huông' }, 262, 300); P('giơ bảng', { pose: 'sign', f: 1, t: 1, text: 'siu iu vợ nuôn' }, 262, 300);
+}
+if (set === 'fit') { document.body.style.margin = 0; g.innerHTML = ''; const c = document.createElement('canvas'); c.width = c.height = 360; g.append(c); const x = c.getContext('2d'); x.translate(180, 306); drawBear(x, { pose: 'idle', f: .5, t: 3 }); }
+if (set === 'icon') { document.body.style.background = 'transparent'; g.innerHTML = ''; const c = document.createElement('canvas'); c.width = c.height = 1024; g.append(c); const x = c.getContext('2d'); x.scale(4.8, 4.8); x.translate(106.7, 201); drawBear(x, { pose: 'idle', f: .6, t: 0 }); }
+document.title = 'ready';
+</script>
