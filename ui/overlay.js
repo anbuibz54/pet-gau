@@ -46,7 +46,7 @@ function paint() {
   });
   if (scene.paused) return;
   let wait = 1000 / fps;
-  if (scene.pose === 'idle' && scene.fullness >= 0.3) {   // still between two belly pats, like the GIF
+  if (scene.pose === 'idle' && scene.fullness >= 0.6) {   // still between two belly pats, like the GIF
     const p = t % PAT_EVERY;
     wait = p < PAT_LASTS ? 70 : (PAT_EVERY - p) * 1000 + 5;
   }

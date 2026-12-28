@@ -136,30 +136,27 @@ const BODY = [
   [56, -24], [60.5, -34], [61.5, -44], [58, -51], [50, -58],
 ];
 const BODY_CX = -4;
-// Shorts at three sizes, same points: waist left to right, right leg, crotch, left leg.
+// Shorts at both ends, same points: waist left to right, right leg, crotch, left leg.
 const SHORTS = {
   thin: [[-43, -47], [-22, -42], [0, -41], [20, -43], [41, -48], [46, -31], [50, -16], [46, -12], [10, -12], [4, -22], [-7, -22], [-13, -12], [-49, -12], [-53, -16], [-49, -31]],
   gif: [[-50, -16], [-20, -15], [8, -16], [30, -19], [57, -25], [53, -17], [41, -10], [35, -4], [25, -4], [21, -10.5], [-28, -10.5], [-32, -7], [-37, -4], [-47, -4], [-48, -10]],
-  round: [[-74, -15], [-34, -11], [4, -11], [42, -13], [78, -20], [72, -13], [61, -8], [54, -4], [41, -4], [37, -8], [-43, -8], [-47, -6], [-53, -4], [-65, -4], [-69, -9]],
 };
-const GIF_F = 0.5;  // the fullness at which the bear is the one in the GIF
-
-// a at skinny, b as in the GIF, c when round
-const key = (f, a, b, c) => (f < GIF_F ? lerp(a, b, f / GIF_F) : lerp(b, c, (f - GIF_F) / (1 - GIF_F)));
+// The figure is drawn from a belly size `f`: 0 is skinny, GIF_F is the bear in
+// the GIF. That is as round as it gets, so a full bear looks exactly like it.
+const GIF_F = 0.5;
+const key = (f, skinny, gif) => lerp(skinny, gif, f / GIF_F);
 
 function size(f) {
   return {
-    f, hw: key(f, 26, 66, 102), top: key(f, -84, -58, -70), bottom: key(f, -34, -9, -6),
-    rise: key(f, -29, 0, -7),        // the head sits higher on a thin body
-    arm: key(f, -55, -44, -46), aw: key(f, 5.5, 7, 8),
+    f, hw: key(f, 26, 66), top: key(f, -84, -58), bottom: key(f, -34, -9),
+    rise: key(f, -29, 0),        // the head sits higher on a thin body
+    arm: key(f, -55, -44), aw: key(f, 5.5, 7),
   };
 }
 
 function bodyShape(B) {
   const k = B.hw / 66;
-  // shoulders widen less than the belly, so a round bear is a pear, not a box
-  const grow = (y) => (k > 1 ? 1 + (k - 1) * [1, 0.45, 0.85][y <= -58 ? 1 : y < -48 ? 2 : 0] : k);
-  return curve(BODY.map(([x, y]) => [BODY_CX * (1 - B.f * 0.4) + (x - BODY_CX) * grow(y), lerp(B.top, B.bottom, (y + 58) / 49)]), true);
+  return curve(BODY.map(([x, y]) => [BODY_CX * (1 - B.f * 0.4) + (x - BODY_CX) * k, lerp(B.top, B.bottom, (y + 58) / 49)]), true);
 }
 
 const move = (pts, dx, dy) => pts.map(([x, y]) => [x + dx, y + dy]);
@@ -225,9 +222,9 @@ const PAT = ['rest', 'rest', 'rest', 'half', 'lift', 'lift', 'lift', 'rest', 're
 export const PAT_EVERY = 5, PAT_LASTS = PAT.length * 0.07;
 
 function shorts(ctx, B, step) {
-  const { thin, gif, round } = SHORTS;
-  const pts = gif.map((g, i) => [0, 1].map((j) => key(B.f, thin[i][j], g[j], round[i][j])));
-  const lift = key(B.f, 5, 4, 3);
+  const { thin, gif } = SHORTS;
+  const pts = gif.map((g, i) => [0, 1].map((j) => key(B.f, thin[i][j], g[j])));
+  const lift = key(B.f, 5, 4);
   pts.forEach((p, i) => {
     if (i >= 6 && i <= 8) p[1] -= Math.max(0, step) * lift;
     if (i >= 11 && i <= 13) p[1] -= Math.max(0, -step) * lift;
@@ -247,7 +244,7 @@ function upright(ctx, o) {
 
   ctx.save(); ctx.rotate(lean);
   // thin legs show under shorts that are too big; later they disappear into them
-  if (f < 0.35) {
+  if (f < 0.18) {
     const h = lerp(1, 0, f / 0.35);
     for (const [s, x] of [[-1, -30], [1, 27]]) {
       const l = Math.max(0, s * step) * 5;
@@ -265,14 +262,14 @@ function upright(ctx, o) {
   const pat = patting ? PAT[Math.floor((t % PAT_EVERY) / 0.07)] ?? 'rest' : 'rest';
   if (patting && pat !== 'rest') nubs.push(curve(move(FLIPPER, 66 - B.hw + (pat === 'half' ? 4 : 0), B.arm + 44), true));
   if (arms === 'pat' && !patting) nubs.push(side(-1, 4, 9), side(1, 4, 9));
-  if (arms === 'swing') for (const s of S) nubs.push(side(s, key(f, 12, 7, 7), 6 - s * step * 8));
-  if (arms === 'stretch') for (const s of S) nubs.push(side(s, key(f, 32, 16, 14), key(f, -9, -14, -14)));
+  if (arms === 'swing') for (const s of S) nubs.push(side(s, key(f, 12, 7), 6 - s * step * 8));
+  if (arms === 'stretch') for (const s of S) nubs.push(side(s, key(f, 32, 16), key(f, -9, -14)));
   if (arms === 'pole') nubs.push(side(-1, 4, 9));
   group(ctx, [...nubs, bodyShape(B), ...headShapes(puff).map((h) => move(h, 0, up))], C.cream);
   shorts(ctx, B, step);
   ctx.save(); ctx.translate(0, up); face(ctx, { t, puff, ...o.face }); ctx.restore();
   if (patting) {
-    const k = (B.hw - 66) * 0.55, pts = move(PAW[pat], k, key(f, -10, 0, -2));
+    const k = (B.hw - 66) * 0.55, pts = move(PAW[pat], k, key(f, -10, 0));
     ctx.fillStyle = C.cream; trace(ctx, curve(pts, true), true); ctx.fill();
     line(ctx, pts, 4.2);
   }
@@ -281,7 +278,7 @@ function upright(ctx, o) {
     line(ctx, [[x - 63, y - 48], [x - 67, y - 42], [x - 68, y - 36]], 4);
   }
   if (arms === 'beg' || arms === 'hold') {
-    const y = arms === 'beg' ? -55 + (Math.sin(t * 5) > 0 ? 1 : 0) : key(f, -56, -36, -38), gap = arms === 'beg' ? 6 : 17;
+    const y = arms === 'beg' ? -55 + (Math.sin(t * 5) > 0 ? 1 : 0) : key(f, -56, -36), gap = arms === 'beg' ? 6 : 17;
     const w = Math.max(B.aw, 6), root = Math.min(B.hw - 1, gap + 17);
     if (item) item(ctx, -8, y - 4);
     for (const s of S) {
@@ -289,7 +286,6 @@ function upright(ctx, o) {
       if (B.hw > 36) { ctx.fillStyle = C.cream; trace(ctx, ellipse(-8 + s * (root + 1), y + 6, w + 1, w + 1.5), true); ctx.fill(); }
     }
   }
-  if (f > 0.85 && arms !== 'hold') line(ctx, [[-13, -26], [-10, -23], [-7, -26]], 3.2);  // navel
   ctx.restore();
 }
 
@@ -400,8 +396,8 @@ function heart(ctx, x, y, r, alpha = 1) {
 // ---------- entry points ----------
 // pose, fullness 0..1, t = seconds in this pose, dir = -1 left / 1 right
 function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun' }) {
-  f = clamp01(f);
   const hungry = f < 0.3;
+  f = clamp01(f) * GIF_F;   // from fullness to belly size
   const mood = hungry ? { eyes: 'plead', mouth: 'sad' } : { eyes: 'dot', mouth: 'smile' };
   const w = { f, t };
   // the GIF looks left; to look right the whole bear is mirrored
