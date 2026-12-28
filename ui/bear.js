@@ -289,57 +289,108 @@ function upright(ctx, o) {
   ctx.restore();
 }
 
-// ---------- lying on its back ----------
-function lying(ctx, o) {
-  const { f, t, sleeping, burp, breath = 0, settle = 0 } = o;
-  const bx = lerp(24, 56, f), brx = lerp(46, 78, f), bry = lerp(22, 62, f) * (1 + breath * 0.04) * (1 - settle * 0.18);
-  const kick = sleeping ? 0 : Math.sin(t * 7) * 2.5;
+// ---------- jelly ----------
+// Each push sets the belly swinging; the swing overshoots a few times and dies
+// away. `pushes` are [time, strength]; strength is signed: which way it goes.
+function wobbleOf(t, pushes) {
+  let sway = 0, squash = 0;
+  for (const [at, power] of pushes) {
+    const d = t - at;
+    if (d <= 0 || d > 1.6) continue;
+    const fade = Math.exp(-3.4 * d);
+    sway += power * fade * Math.sin(15 * d);
+    squash -= Math.abs(power) * fade * Math.sin(16 * d);   // pressed in first, then springs up
+  }
+  return { sway, squash };
+}
 
-  // shorts peeking out behind the belly, two stubby legs in the air
-  const lx = bx + brx * 0.78;
-  group(ctx, [curve([
-    [lx - 30, -5], [lx - 26, -bry * 1.1], [lx - 4, -Math.min(50, bry + 16)], [lx + 11, -57 - kick], [lx + 22, -60 - kick], [lx + 28, -51 - kick],
-    [lx + 20, -34], [lx + 23, -27], [lx + 34, -28 + kick * 0.6], [lx + 40, -18 + kick * 0.6], [lx + 34, -8], [lx + 18, -5],
-  ], true)], C.blue);
-
-  // the GIF's head, tipped back
-  const tilt = -0.5, k = 0.88, hx = lerp(-70, -86, f), hy = -62 - settle * 3;
-  const c = Math.cos(tilt) * k, n = Math.sin(tilt) * k;
-  const tip = (pts) => pts.map(([x, y]) => { const u = x + 2, v = y + 110; return [hx + u * c - v * n, Math.min(-3.5, hy + u * n + v * c)]; });
-  const belly = ellipse(bx, -bry, brx, bry - 3, 0, (x, y) => [x, y > 0 ? y * 0.96 : y]);
-  const neck = ellipse(-22, -4 - lerp(17, 30, f), 50, lerp(17, 30, f));
-  const heads = headShapes(burp ? 0.5 : 0).filter((_, i) => i !== 1 && i !== 3).map(tip);
-  group(ctx, [belly, neck, ...heads], C.cream);
-
-  const edge = [];
-  for (let a = Math.PI * 1.04; a < Math.PI * 1.22; a += 0.07) edge.push([bx + Math.cos(a) * brx, -bry + Math.sin(a) * (bry - 3)]);
-  if (f > 0.35) line(ctx, edge, 3.8);
-
-  // the same stubby paw as in the GIF, rubbing the top of the belly
-  const s = sleeping ? -0.4 : Math.sin(t * 11);
-  const px = bx - 2 + s * 13, py = -bry * 1.32 - (sleeping ? 0 : Math.abs(s) * 2.5);
-  group(ctx, [limb([px - 21, py + 13], [px - 10, py + 6], [px, py], 9, 8.5)], C.cream);
-  ctx.fillStyle = C.cream; trace(ctx, ellipse(px - 23, py + 14, 10.5, 11), true); ctx.fill();
-  if (!sleeping) for (const i of [0, 1, 2]) line(ctx, [[px + 15 + i * 3, py - 9 + i * 8], [px + 24 + i * 3, py - 11 + i * 9]], 3.2);
-  line(ctx, [[bx + 37, -bry - 2], [bx + 40, -bry + 1], [bx + 43, -bry - 2]], 3.2);
-
-  ctx.save(); ctx.translate(hx, hy); ctx.rotate(tilt); ctx.scale(k, k); ctx.translate(2, 110);
-  face(ctx, { t, puff: burp ? 0.5 : 0, ticks: 1, lift: 20, eyes: sleeping ? 'closed' : burp ? 'squeeze' : 'happy', mouth: burp ? 'burp' : 'smile' });
-  ctx.restore();
-
-  if (sleeping) {
-    const r = 7 + breath * 3.5;
-    group(ctx, [ellipse(hx + 16, -50 - r, r, r)], '#DDEEFF', 2.6);   // nose bubble
-    for (let i = 0; i < 3; i++) {
-      const p = (t * 0.28 + i / 3) % 1;
-      word(ctx, 'z', hx + 34 + p * 30 + Math.sin(p * 9) * 5, -144 - p * 52, 17 + p * 13, Math.min(1, (1 - p) * 2.2, p * 6), 0.15);
+// The scratching of the GIF, lying down: three strokes, then the belly settles.
+const STROKES = [0.12, 0.47, 0.82], SCRATCH_EVERY = 2.5;
+function scratching(t) {
+  const c = t % SCRATCH_EVERY, pushes = [];
+  for (const back of [0, 1]) for (const at of STROKES) if (t >= back * SCRATCH_EVERY) pushes.push([at - back * SCRATCH_EVERY, 1]);
+  // the paw rakes across during each push and lifts on its way back
+  let rake = 0, lift = 0;
+  for (const at of STROKES) {
+    const d = c - at + 0.06;
+    if (d >= 0 && d < 0.35) {
+      if (d < 0.15) rake = -1 + 2 * (d / 0.15); else { rake = 1 - 2 * ((d - 0.15) / 0.2); lift = Math.sin(((d - 0.15) / 0.2) * Math.PI); }
+      return { ...wobbleOf(c, pushes), rake, lift, busy: true };
     }
   }
-  if (burp) {
-    const p = clamp01(t / 1.4);
-    group(ctx, [ellipse(hx + 52 + p * 10, -62 - p * 66, 8 + p * 5, 7 + p * 4), ellipse(hx + 63 + p * 14, -70 - p * 70, 10 + p * 6, 9 + p * 4)], C.white, 2.8);
-    word(ctx, 'Ợ~', 26 + p * 6, -146 - p * 22, 27, 1 - p * 0.4, 0.1);
+  return { ...wobbleOf(c, pushes), rake: -1, lift: 0, busy: false };
+}
+
+// ---------- lying on its back ----------
+function lying(ctx, o) {
+  const { f, sleeping, burp, eyes = 'happy', mouth = 'smile', sway = 0, squash = 0, rake = -1, lift = 0, busy = false, breath = 0, puff = 0 } = o;
+  const u = f / GIF_F;
+  const tilt = -0.3, k = 0.9, hx = lerp(-72, -80, u), hy = -61;
+  const bx = lerp(24, 50, u), rx = lerp(44, 65, u), H = lerp(44, 112, u);
+
+  // everything on the belly goes through this: higher parts swing further
+  const jelly = ([x, y], hold = 1) => {
+    const h = Math.max(0, -y) / H, q = squash * 0.13 * hold + breath * 0.055;
+    return [bx + (x - bx) * (1 - q * 0.75) + sway * 12 * Math.pow(h, 1.3) * hold, y * (1 + q)];
+  };
+  const J = (pts, hold) => pts.map((p) => jelly(p, hold));
+
+  const nod = -sway * 0.012, c = Math.cos(tilt + nod) * k, n = Math.sin(tilt + nod) * k;
+  const tip = (pts) => pts.map(([x, y]) => { const v0 = x + 2, v1 = y + 110; return [hx + v0 * c - v1 * n, Math.min(-3.5, hy + v0 * n + v1 * c)]; });
+  const belly = J(ellipse(bx, -H / 2, rx, H / 2, 0, (x, y) => [x * (y > 0 ? 1.04 : 1), y > 0 ? y * 0.95 : y]));
+  const chest = J(ellipse(-26, -lerp(20, 27, u), 46, lerp(16, 25, u)), 0.5);
+
+  // legs: the far one kicks up in the air, the near one rests
+  const ex = bx + rx * 0.66, kick = squash * 5;
+  const foot = (x, y, r) => ellipse(x, y, 7.5, 11, r);
+  group(ctx, [J(foot(ex + 46, -62 - kick, 0.55), 0.7)], C.cream);
+  group(ctx, [J(limb([ex + 6, -36], [ex + 22, -44], [ex + 36, -55 - kick], 13, 11.5), 0.7)], C.blue);
+
+  group(ctx, [chest, belly, ...headShapes().map(tip)], C.cream);
+
+  group(ctx, [J(foot(ex + 56, -15, 0.05), 0.7)], C.cream);
+  group(ctx, [J(curve([
+    [ex + lerp(8, 18, u), -H * lerp(0.85, 0.67, u)], [ex + lerp(17, 24, u), -H * lerp(0.8, 0.52, u)], [ex + 29, -34], [ex + 48, -27], [ex + 51, -8], [ex + 45, -3.5], [ex, -3.5], [ex - 22, -4],
+    [ex - 7, -H * 0.32],
+  ], true), 0.7)], C.blue);
+
+  // arm and paw
+  const px = bx - 17 + rake * 12, py = -H * 0.76 - lift * 7;
+  const [ax, ay] = jelly([px, py]), root = jelly([bx - rx * 0.62, -H * 0.34], 0.6);
+  const elbow = [(root[0] + ax) / 2 - 9, (root[1] + ay) / 2 - 5];
+  group(ctx, [limb(root, elbow, [ax, ay], 10, 9)], C.cream);
+  ctx.fillStyle = C.cream; trace(ctx, ellipse(root[0] - 3, root[1] + 3, 12, 11), true); ctx.fill();
+  if (busy) for (const i of [0, 1, 2]) line(ctx, [[ax + 14 + i * 4, ay - 9 + i * 8], [ax + 23 + i * 4, ay - 11 + i * 9]], 3.2);
+  const [nx, ny] = jelly([bx + rx * 0.47, -H * lerp(0.9, 0.79, u)]);
+  line(ctx, [[nx - 3.5, ny - 2], [nx, ny + 1.5], [nx + 3.5, ny - 2]], 3.4);
+
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(tilt + nod); ctx.scale(k, k); ctx.translate(2, 110);
+  face(ctx, { t: o.t, puff, lift: 12, eyes, mouth });
+  ctx.restore();
+}
+
+// Between standing and lying: the standing bear tips over backwards.
+const FALL = 0.3, BURP_AT = 0.35;
+function tipping(ctx, f, p, mood) {
+  const a = p * p * 0.95;
+  ctx.save(); ctx.translate(p * p * 30, -46 * Math.sin(a)); ctx.rotate(-a);   // pivots on the seat of the shorts
+  upright(ctx, { f, t: 0, arms: 'swing', step: 1 - 2 * p, face: mood });
+  ctx.restore();
+}
+
+function snooze(ctx, t, breath) {
+  const r = 6 + breath * 2.5;
+  group(ctx, [ellipse(-77, -41 - r, r, r)], '#DDEEFF', 2.6);   // nose bubble
+  for (let i = 0; i < 3; i++) {
+    const p = (t * 0.28 + i / 3) % 1;
+    word(ctx, 'z', -26 + p * 30 + Math.sin(p * 9) * 5, -138 - p * 52, 17 + p * 13, Math.min(1, (1 - p) * 2.2, p * 6), 0.15);
   }
+}
+
+function burpCloud(ctx, p) {
+  const x = -54 + p * 34, y = -52 - p * 88;
+  group(ctx, [ellipse(x, y, 8 + p * 6, 7 + p * 5), ellipse(x + 13, y - 8, 10 + p * 7, 9 + p * 5)], C.white, 2.8);
+  word(ctx, 'Ợ~', 34 + p * 6, -146 - p * 22, 30, 1 - p * 0.4, 0.1);
 }
 
 // ---------- sign ----------
@@ -401,7 +452,10 @@ function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun' }) {
   const mood = hungry ? { eyes: 'plead', mouth: 'sad' } : { eyes: 'dot', mouth: 'smile' };
   const w = { f, t };
   // the GIF looks left; to look right the whole bear is mirrored
-  const facing = (draw) => { ctx.save(); if (dir > 0) ctx.scale(-1, 1); draw(); ctx.restore(); };
+  const facing = (draw) => {
+    ctx.save(); if (dir > 0) ctx.scale(-1, 1); draw(); ctx.restore();
+    if (dir > 0) for (const o of words) { o.x = -o.x; o.rot = -o.rot; }   // moved to the other side, still readable
+  };
   switch (pose) {
     case 'walk': {   // slow shuffle; a side-to-side waddle when round
       const s = Math.sin(t * lerp(5, 6.5, f));
@@ -418,11 +472,29 @@ function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun' }) {
         item: t < 1 ? (c, x, y) => { c.save(); c.translate(x, y); c.scale(0.95 - t * 0.5, 0.95 - t * 0.5); foodShape(c, food); c.restore(); } : null,
       }));
     }
-    case 'lie': return facing(() => lying(ctx, { f, t, settle: Math.max(0, Math.cos(t * 9) * (1 - t / 0.9)) }));
-    case 'scratch': return facing(() => lying(ctx, { f, t, breath: Math.sin(t * 2) }));
-    case 'burp': return facing(() => lying(ctx, { f, t, burp: true }));
-    case 'sleep': return facing(() => lying(ctx, { f, t, sleeping: true, breath: Math.sin(t * 1.6) }));
-    case 'wake': return facing(() => upright(ctx, { ...w, bob: Math.sin(clamp01(t / 1.8) * Math.PI) * 5, arms: 'stretch', face: { eyes: 'squeeze', mouth: 'yawn' } }));
+    case 'lie': {   // tips over backwards, lands, and the belly catches up
+      if (t < FALL) return facing(() => tipping(ctx, f, t / FALL, mood));
+      return facing(() => lying(ctx, { f, t, ...wobbleOf(t, [[FALL, 1.7]]), eyes: 'squeeze' }));
+    }
+    case 'scratch': return facing(() => lying(ctx, { f, t, ...scratching(t) }));
+    case 'burp': return facing(() => {
+      const fill = clamp01(t / BURP_AT), out = t - BURP_AT, wob = wobbleOf(t, [[BURP_AT, 2.3]]);
+      lying(ctx, {
+        f, t, ...(out < 0 ? { sway: -0.5 * fill, squash: 0.9 * fill } : wob), puff: out < 0 ? fill : 0,
+        eyes: 'squeeze', mouth: out > 0 && out < 0.75 ? 'burp' : 'smile',
+      });
+      if (out > 0) burpCloud(ctx, clamp01(out / 1));
+    });
+    case 'sleep': return facing(() => {
+      const breath = Math.sin(t * 1.5);
+      lying(ctx, { f, t, breath, eyes: 'closed' });
+      snooze(ctx, t, breath);
+    });
+    case 'wake': return facing(() => {   // rolls up again, then stretches
+      if (t < FALL) return tipping(ctx, f, 1 - t / FALL, { eyes: 'squeeze', mouth: 'smile' });
+      const k = clamp01((t - FALL) / (1.8 - FALL));
+      upright(ctx, { ...w, bob: Math.sin(k * Math.PI) * 5, arms: 'stretch', face: { eyes: 'squeeze', mouth: 'yawn' } });
+    });
     case 'sign': {
       const B = size(f), top = -181 + B.rise, bob = Math.sin(t * 4) > 0 ? 1 : 0, rise = clamp01(t / 0.35);
       const x = Math.min(104, Math.max(B.hw + 10, 60 + B.hw * 0.45));
@@ -495,9 +567,11 @@ export const BEAR = { w: 344, h: 350, ground: 340 };
 /** Paints onto `ctx`, whose transform puts one unit = one GIF pixel at the bear's feet. */
 export function drawBear(ctx, o) {
   seed = (o.frame || 0) % 3; shapeNo = 0;
-  pixels(BEAR.w, BEAR.h, BEAR.w / 2, BEAR.ground, (c) => pose(c, o));
+  // only the sign and the hearts need the full height; the rest is cheaper without it
+  const above = o.pose === 'sign' || o.pose === 'pet' ? BEAR.ground : 240;
+  pixels(BEAR.w, above + BEAR.h - BEAR.ground, BEAR.w / 2, above, (c) => pose(c, o));
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(grid, -BEAR.w / 2, -BEAR.ground);
+  ctx.drawImage(grid, -BEAR.w / 2, -above);
   for (const w of words) write(ctx, w);
 }
 
