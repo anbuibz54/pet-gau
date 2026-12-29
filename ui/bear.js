@@ -175,8 +175,8 @@ const half = (a) => a.map((_, i) => a[(i + a.length / 2) % a.length]);   // the 
 // L: left foot height; hop: the whole bear off the ground; sq: squash (+) / stretch (-); arm: how far the
 // left arm swings up (the right one goes the other way, and each arm is opposite to the foot on its side)
 const GAIT = {
-  walk: { hz: 1.25, L: [0, 3, 5, 3, 0, 0, 0, 0], hop: [0, 1, 2, 1, 0, 1, 2, 1], sq: [0.03, 0.01, -0.01, 0, 0.03, 0.01, -0.01, 0], sway: 0.045, arm: 7, out: 15, lean: 0, ear: 1.6 },
-  trot: { hz: 2.4, L: [0, 0, 6, 10, 10, 8, 6, 2], hop: [3, 0, 6, 10, 3, 0, 6, 10], sq: [0.07, 0.04, -0.03, -0.06, 0.07, 0.04, -0.03, -0.06], sway: 0.025, arm: 12, out: 19, lean: -0.06, ear: 2.4 },
+  walk: { hz: 1.25, L: [0, 4, 7, 4, 0, 0, 0, 0], hop: [0, 1.5, 3, 1.5, 0, 1.5, 3, 1.5], sq: [0.04, 0.02, -0.02, 0, 0.04, 0.02, -0.02, 0], sway: 0.07, arm: 11, out: 19, lean: 0, ear: 1.9 },
+  trot: { hz: 2.4, L: [0, 0, 8, 11, 11, 9, 7, 2], hop: [4, 0, 8, 12, 4, 0, 8, 12], sq: [0.1, 0.06, -0.05, -0.09, 0.1, 0.06, -0.05, -0.09], sway: 0.035, arm: 20, out: 26, lean: -0.12, ear: 2.0 },
 };
 /** The numbers for one frame of a gait; amp eases it in so that idle -> walk -> trot has no jump. */
 export function gait(kind, t, amp = 1) {
