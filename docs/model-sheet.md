@@ -75,3 +75,50 @@ the Jump measurements:
   walk keeps the normal idle mouth (walking is calm, running is the one that gets the open grin).
 * amplitude still eases in over the first ~0.2-0.3s so idle → walk → trot has no jump. Facing right
   is the mirror image, same as before.
+
+## Owner feedback round 3 (docs/owner-feedback-3.png): three more bugs, all found by rendering
+
+Freezing the old `FOOT` ellipse in place (previous round) was not enough — the owner's screenshot
+still showed a flat bar instead of two round feet, plus an extra arm-like bump on each side and a
+smeared brown eating mouth. Rendering the actual current code at 5-6x zoom (not just reasoning about
+it) found three separate, concrete bugs:
+
+* **Feet**: the `FOOT` ellipse was *always* drawn on top of `bodyShape()`'s own feet, in every pose,
+  not just the gait — idle included. The two shapes never lined up exactly, and depending on the
+  pose that mismatch read as a flat bar (idle) or a curled leg (gait). Fix: deleted `FOOT`/`foot`
+  entirely. `bodyShape()` alone, with no ellipse on top, already draws two rounded bumps — confirmed
+  by rendering `bodyShape(B)` on its own and comparing it pixel-for-pixel against the rice GIF's own
+  feet (both: a round bump near each outer edge, with the belly arching a little higher in between).
+* **Extra arm-like bump**: specific to `walk`/`trot` (new in this redo) — the stub arm's resting
+  "tucked" position was still a visible ~6-8 unit round nub even at the bottom of the bounce, so two
+  arm-like shapes were visible per side for most of the cycle (a tiny one always there, a bigger one
+  at the peak). Fixed by lerping `armOut`/`armDown` from 0 instead of 6/8: at the body's own width at
+  arm height (`B.hw` is at its widest right there), a stub rooted 10 units in from the edge with 0
+  reach sits fully inside the body fill, so at rest there is no separate arm shape at all — only the
+  one clear pair that appears as the arm swings out toward the peak.
+* **Eating mouth**: `MOUTH.open` (the only mouth used for the `chew` pose's open half) was a 10x9
+  unit oval sitting 8 units under the nose — almost touching it. Measuring the actual ink blob on
+  the rice GIF's own biting frames (6-8) gives **~21x29 units**, not 10x9: more than double the
+  width and triple the height. At the old size the mouth nearly merged with the nose into one small
+  dark smudge with no visible tongue; resized to `w:17,h:18,tw:10,th:10,me:0.18` it reads as a clear
+  open mouth with a visible tongue, separate from the nose.
+* Also removed the hungry/idle `beg` clasped-hands gesture (`HANDS.shut`/`mid`, reused from the Clap
+  GIF): mirrored both sides under the chin, it produced a tangled trident of lines that the owner's
+  screenshot circled as part of the same confusion. Hungry idle now just shows the sad mouth, no
+  hand gesture — simpler, and there was no begging reference GIF to trace it from anyway.
+
+Two follow-ups once the `FOOT` ellipse was gone:
+
+* `bodyShape()`'s own feet, with nothing drawn over them, were correct but noticeably flatter than
+  the GIF's (`inner_path`'s erosion rounds off the sharpest part of a foot bump more than the belly
+  between them). Added `footWeight(x,y)` — ⁠weight 1 right at each foot (low, away from the centre),
+  0 past the belly's flat middle or anywhere higher up the body — and nudged just those points
+  4.5 units lower inside `bodyShape()` itself, so it is still one shape, traced from the same data,
+  just locally deeper. Compared side by side against the rice GIF's own feet afterwards (both: two
+  round bumps near the outer edges, belly arching clearly higher in between) before moving on.
+* Both of the above changes make `bodyShape()`'s own lowest point sit lower than before (y=-1.5 →
+  y=3.0), but `LEG` (how far the ground sits below the body's drawn coordinates) was still tuned for
+  the old `FOOT` ellipse's bottom (y=7, with `LEG=6`). Left alone, the whole bear would float ~5
+  units above where it used to sit. Recalibrated `LEG` to 2.0 so the new lowest point lands at the
+  same place the old one did — checked by rendering the same `idle` cell through the old and new
+  code side by side at identical scale and confirming the two line up.

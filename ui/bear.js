@@ -152,10 +152,20 @@ function size(f) {
   return { f, u, hw: lerp(BODY_HW[0], BODY_HW[1], u), rise: DROP * u, arm: key(f, -32, -44), aw: 6.5 };
 }
 
+// The traced body's own two feet (same points as the rest of the outline, not a separate shape —
+// see docs/model-sheet.md) read a little flat next to the GIF: `inner_path`'s erosion rounds off
+// the sharpest part of each foot bump more than the belly in between. Nudge just those points
+// (low and wide: near the ground, away from the centre) a few units lower, so the two feet read as
+// clearly round and the belly arch between them reads clearly higher — same outline, no new shape.
+const footWeight = (x, y) => clamp01((Math.abs(x) - 28) / 14) * clamp01((y + 10) / 7);
+
 // Each point of the skinny body glides to its partner on the round body.
 function bodyShape(B) {
   const k = B.hw / lerp(BODY_HW[0], BODY_HW[1], B.u);
-  return BODY_THIN.map(([x, y], i) => [lerp(x, BODY_ROUND[i][0], B.u) * k, lerp(y, BODY_ROUND[i][1], B.u)]);
+  return BODY_THIN.map(([x, y], i) => {
+    const lx = lerp(x, BODY_ROUND[i][0], B.u) * k, ly = lerp(y, BODY_ROUND[i][1], B.u);
+    return [lx, ly + footWeight(lx, ly) * 4.5];
+  });
 }
 
 const move = (pts, dx, dy) => pts.map(([x, y]) => [x + dx, y + dy]);
@@ -163,14 +173,18 @@ const move = (pts, dx, dy) => pts.map(([x, y]) => [x + dx, y + dy]);
 // ---------- feet and gait ----------
 // The GIF bear stands on two small round feet, baked into the same traced outline as the body
 // (see docs/model-sheet.md: every GIF, including mid-run, measures as a single silhouette piece
-// at the feet, never two independently-moving parts). So the feet never move here, in any gait
-// frame: same position as idle, always. That was the bug in the first two redraws — an extra,
-// separately-animated foot shape laid over the already-correct traced feet, which is what read as
-// curled/bent legs. All the gait's motion instead comes from what the Jump GIF actually measures:
-// a big whole-body bounce (no rotation, ever), both stub arms swinging out together at the peak,
-// and only a small squash/stretch (the source art barely squashes, under 5%).
-const LEG = 6;                    // the body floats this far above the ground, on its feet
-const FOOT = { x: 0.4, rx: 10.5, ry: 5 };
+// at the feet, never two independently-moving parts) — bodyShape() already draws them, nothing
+// else needs to. A second, separately-positioned foot ellipse used to be drawn over that same
+// traced shape: anywhere it didn't line up exactly it read as a flat bar or a curled/bent leg
+// (idle included, not just the gait), so it has been removed rather than repositioned. All the
+// gait's motion instead comes from what the Jump GIF actually measures: a big whole-body bounce
+// (no rotation, ever), both stub arms swinging out together at the peak, and only a small
+// squash/stretch (the source art barely squashes, under 5%).
+// bodyShape()'s own lowest point, after the foot nudge above, sits at y=3.0 (both thin and round:
+// extract_chaamna.py aligns their ground contact so belly growth never changes where the feet touch
+// down). The old FOOT ellipse's bottom (y=7, with LEG=6) was the real ground reference the rest of
+// the app was tuned against; keep that same reference now that the feet come only from bodyShape().
+const LEG = 2.0;
 const GAIT = {
   walk: { hz: 1.4, hop: 6, sq: 0.02, out: 10, down: -4, ear: 0.35 },
   trot: { hz: 2.6, hop: 22, sq: 0.045, out: 26, down: -14, ear: 0.5 },
@@ -183,7 +197,7 @@ export function gait(kind, t, amp = 1) {
   const hop = b * G.hop * amp, hopLag = bounce(cyc01(p - 1.5 / 8)) * G.hop * amp;
   return {
     hop, sq: Math.cos(p * TAU) * G.sq * amp,
-    armOut: lerp(6, G.out, b * amp), armDown: lerp(8, G.down, b * amp),
+    armOut: lerp(0, G.out, b * amp), armDown: lerp(0, G.down, b * amp),
     ear: (hop - hopLag) * G.ear, reach: b * amp,
   };
 }
@@ -215,7 +229,7 @@ export const MOUTH = {
   smile: mouth({ w: 19, c: 4.5, dy: 9 }),                                   // belly GIF
   sad: mouth({ w: 13, c: -3.5, dy: 12 }),
   tongue: mouth({ w: 12, h: 7, dx: 3, dy: 8, tw: 11, th: 5.5 }),            // rice and jump GIFs
-  open: mouth({ w: 10, h: 9, dy: 8, tw: 6, th: 4, me: 0.05 }),
+  open: mouth({ w: 17, h: 18, dy: 7, tw: 10, th: 10, me: 0.18 }),         // rice GIF mid-bite: measured ~21x29, not 10x9
   oh: mouth({ w: 14, h: 22, dy: 8, tw: 8.5, th: 16, me: 0.3 }),             // clap GIF
   burp: mouth({ w: 14, h: 13, dy: 8, tw: 8, th: 6, me: 0.1 }),
   yawn: mouth({ w: 15, h: 17, dy: 8, tw: 9.5, th: 8, me: 0.2 }),
@@ -322,7 +336,7 @@ function shorts(ctx, B) {
 // o.arms: 'pat' | 'swing' | 'beg' | 'hold' | 'stretch' | 'pole' | 'out' | [from, to, k] of ARM keys
 function upright(ctx, o) {
   const { f, t, arms = 'pat', step = 0, bob = 0, lean = 0, puff = 0, jiggle = 0, item = null, patFrame = null } = o;
-  const { hop = 0, feet = [0, 0], armSwing = null, armOut = null, armDown = null, ear = 0, look = 0 } = o;
+  const { hop = 0, armSwing = null, armOut = null, armDown = null, ear = 0, look = 0 } = o;
   const B = size(f);
   B.hw *= 1 + jiggle * 0.03;
   const up = B.rise - bob, S = [-1, 1];
@@ -337,7 +351,6 @@ function upright(ctx, o) {
     const rx = s * (B.hw - 10), ry = B.arm - 4;
     return limb([rx, ry], [rx + s * out * 0.5, ry + down * 0.5], [rx + s * out, ry + down], 6, 6);
   };
-  const foot = [-1, 1].map((s, i) => ellipse(s * B.hw * FOOT.x, 2 - feet[i], FOOT.rx, FOOT.ry));
   const nubs = [];
   // a clip can name the paw shape itself, even on a belly too small to pat by itself
   const patting = arms === 'pat' && (f >= 0.3 || (patFrame && patFrame !== 'rest'));
@@ -352,11 +365,10 @@ function upright(ctx, o) {
   if (arms === 'stretch') for (const s of S) nubs.push(side(s, ...ARM.up));
   if (Array.isArray(arms)) for (const s of S) nubs.push(side(s, ...armOf(arms)));
   if (arms === 'pole') nubs.push(side(-1, ...ARM.rest));
-  group(ctx, [...foot, ...nubs, bodyShape(B), ...headShapes(puff, ear).map((h) => move(h, 0, up))], C.cream, LW, 0.5);
+  group(ctx, [...nubs, bodyShape(B), ...headShapes(puff, ear).map((h) => move(h, 0, up))], C.cream, LW, 0.5);
   shorts(ctx, B);
   ctx.save(); ctx.translate(0, up);
-  const clasp = arms === 'beg' ? ['shut', 'mid', Math.sin(t * 5) > 0 ? 1 : 0] : null;
-  face(ctx, { t, puff, hold: clasp, ear, look, ...o.face });
+  face(ctx, { t, puff, ear, look, ...o.face });
   ctx.restore();
   if (patting) {
     const k = (B.hw - 66) * 0.55, pts = move(PAW[pat], k, key(f, -10, 0));
