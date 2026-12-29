@@ -237,7 +237,7 @@ function shorts(ctx, B, step) {
 
 // o.arms: 'pat' | 'swing' | 'beg' | 'hold' | 'stretch' | 'pole'
 function upright(ctx, o) {
-  const { f, t, arms = 'pat', step = 0, bob = 0, lean = 0, puff = 0, jiggle = 0, item = null } = o;
+  const { f, t, arms = 'pat', step = 0, bob = 0, lean = 0, puff = 0, jiggle = 0, item = null, patFrame = null } = o;
   const B = size(f);
   B.hw *= 1 + jiggle * 0.03;
   const up = B.rise - bob, cx = BODY_CX * (1 - f * 0.4), S = [-1, 1];
@@ -258,8 +258,9 @@ function upright(ctx, o) {
     return limb([rx - s * 4, ry], [rx + s * (6 + out * 0.5), ry + down * 0.35], [rx + s * (6 + out), ry + down], w, w * 0.9);
   };
   const nubs = [];
-  const patting = arms === 'pat' && f >= 0.3;
-  const pat = patting ? PAT[Math.floor((t % PAT_EVERY) / 0.07)] ?? 'rest' : 'rest';
+  // a clip can name the paw shape itself, even on a belly too small to pat by itself
+  const patting = arms === 'pat' && (f >= 0.3 || (patFrame && patFrame !== 'rest'));
+  const pat = patFrame ?? (patting ? PAT[Math.floor((t % PAT_EVERY) / 0.07)] ?? 'rest' : 'rest');
   if (patting && pat !== 'rest') nubs.push(curve(move(FLIPPER, 66 - B.hw + (pat === 'half' ? 4 : 0), B.arm + 44), true));
   if (arms === 'pat' && !patting) nubs.push(side(-1, 4, 9), side(1, 4, 9));
   if (arms === 'swing') for (const s of S) nubs.push(side(s, key(f, 12, 7), 6 - s * step * 8));
@@ -444,9 +445,39 @@ function heart(ctx, x, y, r, alpha = 1) {
   ctx.globalAlpha = 1;
 }
 
+// ---------- the belly grows, then gets patted ----------
+const ease = (x) => 0.5 - 0.5 * Math.cos(Math.PI * clamp01(x));
+// [time, growth] with growth 0 = old belly, 1 = new belly: breathes in first,
+// reaches 110%, springs back to 95% and settles at 100%.
+const SWELL = [[0, 0], [0.15, -0.12], [0.5, 1.1], [0.72, 0.95], [1, 1]];
+export const SWELL_LASTS = 0.9, PAT_CLIP = 1.1;
+function growth(u) {
+  for (let i = 1; i < SWELL.length; i++) {
+    const [t1, g1] = SWELL[i], [t0, g0] = SWELL[i - 1];
+    if (u <= t1) return lerp(g0, g1, ease((u - t0) / (t1 - t0)));
+  }
+  return 1;
+}
+// two pats; each frame names the paw shape. The belly answers 1-2 frames after the paw lands.
+const PAT_FRAMES = [[0, 'rest'], [0.12, 'half'], [0.2, 'lift'], [0.34, 'half'], [0.4, 'rest'], [0.58, 'half'], [0.66, 'lift'], [0.8, 'half'], [0.86, 'rest']];
+const PAT_HITS = [0.38, 0.84], BELLY_LAG = 0.07;
+function pawAt(t) {
+  let name = 'rest';
+  for (const [at, n] of PAT_FRAMES) if (t >= at) name = n;
+  return name;
+}
+function bellyBounce(t) {
+  let s = 0;
+  for (const hit of PAT_HITS) {
+    const d = t - hit - BELLY_LAG;
+    if (d > 0) s += Math.exp(-7 * d) * Math.sin(24 * d);
+  }
+  return s * 0.07;
+}
+
 // ---------- entry points ----------
 // pose, fullness 0..1, t = seconds in this pose, dir = -1 left / 1 right
-function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun' }) {
+function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun', from = f }) {
   const hungry = f < 0.3;
   f = clamp01(f) * GIF_F;   // from fullness to belly size
   const mood = hungry ? { eyes: 'plead', mouth: 'sad' } : { eyes: 'dot', mouth: 'smile' };
@@ -456,7 +487,28 @@ function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun' }) {
     ctx.save(); if (dir > 0) ctx.scale(-1, 1); draw(); ctx.restore();
     if (dir > 0) for (const o of words) { o.x = -o.x; o.rot = -o.rot; }   // moved to the other side, still readable
   };
+  // squash and stretch about the feet; area stays about the same
+  const squashed = (q, draw) => { ctx.save(); ctx.scale(1 + q, 1 - q * 0.8); draw(); ctx.restore(); };
   switch (pose) {
+    case 'swell': {
+      const u = clamp01(t / SWELL_LASTS), g = growth(u);
+      const to = clamp01(f / GIF_F), start = Math.min(clamp01(from), to - 0.06);   // a full bear still gets a little puff
+      const fs = (to + (start - to) * (1 - g)) * GIF_F;
+      const q = g > 1 ? (g - 1) * 0.5 : g < 0 ? g * 0.4 : 0;
+      const settle = u >= 0.8;   // hands let go of the food and drop to the belly
+      return facing(() => squashed(q, () => upright(ctx, {
+        f: fs, t, bob: Math.sin(clamp01(u / 0.5) * Math.PI) * 2, puff: 0.75 * (1 - ease(u / 0.5)),
+        arms: settle ? 'pat' : 'hold', patFrame: 'rest',
+        face: { eyes: 'happy', mouth: u < 0.25 ? 'chew' : 'smile' },
+      })));
+    }
+    case 'pat': {
+      const q = bellyBounce(t), lift = pawAt(t) === 'lift';
+      return facing(() => squashed(q, () => upright(ctx, {
+        ...w, lean: lift ? -0.02 : 0, bob: lift ? 1 : 0, jiggle: q * 4, arms: 'pat', patFrame: pawAt(t),
+        face: { eyes: 'happy', mouth: 'smile' },
+      })));
+    }
     case 'walk': {   // slow shuffle; a side-to-side waddle when round
       const s = Math.sin(t * lerp(5, 6.5, f));
       return facing(() => upright(ctx, { ...w, step: s, bob: Math.abs(s) * 1.5, lean: s * lerp(0.025, 0.06, f), arms: 'swing', face: mood }));
