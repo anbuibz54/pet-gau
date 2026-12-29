@@ -32,6 +32,10 @@ pub enum Phase {
     Walk { to: (f64, f64), then: Then },
     Trot { food: u32 },
     Chew { kind: &'static str },
+    /// The belly grows to its next size, with a wind-up and an overshoot.
+    Swell,
+    /// The paw pats the new belly, then the bear settles back.
+    Pat,
     Lie,
     Scratch { next_burp: f64 },
     Burp { scratched: f64 },
@@ -68,6 +72,8 @@ pub struct Scene {
     pub turn: u32,
     pub dir: i8,
     pub fullness: f64,
+    /// Belly size before the current swell; only meaningful while swelling.
+    pub from: f64,
     pub food: &'static str,
     pub text: String,
     pub foods: Vec<Food>,
@@ -79,6 +85,17 @@ const LIE_SECONDS: f64 = 0.9;
 const BURP_SECONDS: f64 = 1.4;
 const WAKE_SECONDS: f64 = 1.8;
 const PET_SECONDS: f64 = 2.6;
+const SWELL_SECONDS: f64 = 0.9;
+const PAT_SECONDS: f64 = 1.1;
+/// Time standing still before the next move, so clips never cut into each other.
+const SETTLE_SECONDS: f64 = 0.2;
+/// How fast the pointer the bear reacts to follows the real one, per second.
+const POINTER_LAG: f64 = 9.0;
+
+/// The belly is drawn in four sizes; a bigger one is reached with a swell.
+fn belly(fullness: f64) -> f64 {
+    (fullness * 4.0 - 1e-9).ceil().clamp(0.0, 4.0) / 4.0 + 0.0
+}
 
 /// Half width and height of the drawings in `ui/bear.js`.
 const UPRIGHT: (f64, f64) = (118.0, 218.0);
@@ -97,6 +114,11 @@ pub struct Sim {
     pub fullness: f64,
     /// Drawn fullness: follows the real one, so each gulp is seen to go down.
     shown: f64,
+    swell_from: f64,
+    /// The last gulp filled the bear: it lies down once the swell and pat are done.
+    sated: bool,
+    queued_sign: Option<String>,
+    smooth: Option<(f64, f64)>,
     foods: Vec<Food>,
     next_food: u32,
     travel: f64,
@@ -120,7 +142,11 @@ impl Sim {
             t: 0.0,
             turn: 0,
             fullness,
-            shown: fullness,
+            shown: belly(fullness),
+            swell_from: belly(fullness),
+            sated: false,
+            queued_sign: None,
+            smooth: None,
             foods: vec![],
             next_food: 1,
             travel: 0.0,
@@ -225,6 +251,10 @@ impl Sim {
         if text.is_empty() || self.paused {
             return;
         }
+        if matches!(self.phase, Phase::Chew { .. } | Phase::Swell | Phase::Pat | Phase::Pet) {
+            self.queued_sign = Some(text); // wait for the clip to finish
+            return;
+        }
         let to = self.keep_in(self.x, self.y, SIGN);
         self.enter(Phase::Walk { to, then: Then::Sign(text) });
     }
@@ -239,9 +269,10 @@ impl Sim {
         let life = dt * self.tune.speed;
         self.t += dt;
         self.fullness = (self.fullness - life / (self.tune.hunger_minutes * 60.0)).max(0.0);
-        self.shown += (self.fullness - self.shown) * (1.0 - (-dt * 2.5).exp());
-        if (self.shown - self.fullness).abs() < 0.002 {
-            self.shown = self.fullness;
+        let target = belly(self.fullness);
+        self.shown += (target - self.shown) * (1.0 - (-dt * 2.5).exp());
+        if (self.shown - target).abs() < 0.002 {
+            self.shown = target;
         }
         for f in &mut self.foods {
             f.age += dt;
@@ -249,7 +280,15 @@ impl Sim {
         let (life_max, eating) = (self.tune.food_lifetime_seconds, match self.phase { Phase::Trot { food } => food, _ => 0 });
         self.foods.retain(|f| f.age < life_max || f.id == eating);
 
-        self.follow_pointer(pointer, dt);
+        // the bear reacts to a slightly late pointer, so its moves start softly
+        self.smooth = match (self.smooth, pointer) {
+            (Some((sx, sy)), Some((x, y))) => {
+                let k = 1.0 - (-dt * POINTER_LAG).exp();
+                Some((sx + (x - sx) * k, sy + (y - sy) * k))
+            }
+            (_, p) => p,
+        };
+        self.follow_pointer(self.smooth, dt);
         self.sign_in -= life;
         self.act(dt, life, message);
     }
@@ -328,7 +367,12 @@ impl Sim {
     fn act(&mut self, dt: f64, life: f64, message: &mut dyn FnMut(f64) -> Option<String>) {
         match self.phase.clone() {
             Phase::Idle => {
-                if let Some(food) = self.nearest_food() {
+                if self.t < SETTLE_SECONDS {
+                    return;
+                }
+                if let Some(text) = self.queued_sign.take() {
+                    self.show_sign(text);
+                } else if let Some(food) = self.nearest_food() {
                     self.enter(Phase::Trot { food });
                 } else if self.sign_in <= 0.0 {
                     self.sign_in = self.next_sign();
@@ -371,11 +415,28 @@ impl Sim {
             }
             Phase::Chew { .. } => {
                 if self.t >= self.tune.chew_seconds {
+                    let before = belly(self.fullness);
                     self.fullness = (self.fullness + 1.0 / self.tune.foods_to_full).min(1.0);
-                    if self.fullness >= 0.995 {
+                    let full = self.fullness >= 0.995;
+                    if full {
                         self.fullness = 1.0;
                         self.foods.clear();
                         self.travel = 0.0;
+                        self.sated = true;
+                    }
+                    if full || belly(self.fullness) > before {
+                        self.swell_from = before;
+                        self.shown = belly(self.fullness);
+                        self.enter(Phase::Swell);
+                    } else {
+                        self.enter(Phase::Idle);
+                    }
+                }
+            }
+            Phase::Swell if self.t >= SWELL_SECONDS => self.enter(Phase::Pat),
+            Phase::Pat => {
+                if self.t >= PAT_SECONDS {
+                    if std::mem::take(&mut self.sated) {
                         let m = self.monitor_at(self.x, self.y);
                         let to = self.keep_in(self.x, m.y + m.h, LYING);
                         self.enter(Phase::Walk { to, then: Then::Lie });
@@ -429,6 +490,8 @@ impl Sim {
             Phase::Walk { .. } => ("walk", "", ""),
             Phase::Trot { .. } => ("trot", "", ""),
             Phase::Chew { kind } => ("chew", *kind, ""),
+            Phase::Swell => ("swell", "", ""),
+            Phase::Pat => ("pat", "", ""),
             Phase::Lie => ("lie", "", ""),
             Phase::Scratch { .. } => ("scratch", "", ""),
             Phase::Burp { .. } => ("burp", "", ""),
@@ -443,7 +506,8 @@ impl Sim {
             pose,
             turn: self.turn,
             dir: self.dir,
-            fullness: (self.shown * 250.0).round() / 250.0,
+            fullness: (self.shown * 1000.0).round() / 1000.0,
+            from: self.swell_from,
             food,
             text: text.to_string(),
             foods: self.foods.clone(),
@@ -485,10 +549,10 @@ mod tests {
             }
             sizes.insert((p.fullness * 10.0) as i32);
         });
-        for p in ["trot", "chew", "lie", "scratch", "burp", "sleep"] {
+        for p in ["trot", "chew", "swell", "pat", "lie", "scratch", "burp", "sleep"] {
             assert!(poses.contains(&p), "never saw {p}");
         }
-        assert!(sizes.len() >= 10, "in-between sizes: {sizes:?}");
+        assert!(sizes.len() >= 4, "belly sizes: {sizes:?}");
         assert_eq!(s.phase, Phase::Sleep);
         run(&mut s, 25.0 * 60.0, false, |_| {});
         assert!(!s.resting());
@@ -499,11 +563,38 @@ mod tests {
     fn size_never_jumps() {
         let mut s = sim(0.0, false);
         let mut last = 0.0;
+        let mut turn = s.scene().turn;
         run(&mut s, 600.0, true, |s| {
-            let f = s.scene().fullness;
-            assert!((f - last as f64).abs() < 0.03, "{last} -> {f}");
-            last = f;
+            let p = s.scene();
+            // a bigger belly only ever comes from a swell, drawn from the old size
+            if p.pose == "swell" {
+                if p.turn != turn {
+                    assert!(p.fullness >= p.from && p.fullness - p.from <= 0.25 + 1e-9, "{last} -> {} from {}", p.fullness, p.from);
+                }
+            } else {
+                assert!((p.fullness - last as f64).abs() < 0.03, "{last} -> {}", p.fullness);
+            }
+            (last, turn) = (p.fullness, p.turn);
         });
+    }
+
+    #[test]
+    fn swell_and_pat_run_to_the_end_in_order() {
+        let mut s = sim(0.0, false);
+        let (mut prev, mut prev_t, mut swells) = ("idle", 0.0, 0);
+        run(&mut s, 300.0, true, |s| {
+            let pose = s.scene().pose;
+            if pose != prev {
+                match prev {
+                    "swell" => assert!(prev_t + 0.05 >= SWELL_SECONDS && pose == "pat", "swell -> {pose} at {prev_t}"),
+                    "pat" => assert!(prev_t + 0.05 >= PAT_SECONDS, "pat cut short at {prev_t}"),
+                    _ => {}
+                }
+                swells += (pose == "swell") as i32;
+            }
+            (prev, prev_t) = (pose, s.t);
+        });
+        assert!(swells >= 2, "{swells} swells");
     }
 
     #[test]
@@ -582,8 +673,8 @@ mod tests {
     fn petting() {
         let mut s = sim(0.4, false);
         let (x, y) = (s.x, s.y - 60.0);
-        for i in 0..60 {
-            s.tick(1.0 / 30.0, Some((x + if i % 2 == 0 { 40.0 } else { -40.0 }, y)), &mut |_| None);
+        for i in 0..90 {
+            s.tick(1.0 / 30.0, Some((x + if i / 3 % 2 == 0 { 60.0 } else { -60.0 }, y)), &mut |_| None);
         }
         assert_eq!(s.phase, Phase::Pet);
         assert!(s.foods.is_empty());

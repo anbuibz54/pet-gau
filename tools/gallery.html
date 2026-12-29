@@ -40,6 +40,15 @@ if (set === 'strip') {   // frames of the lying states in order
   const S = (n, dt, o, l) => { for (let i = 0; i < n; i++) cell(`${l} ${(i * dt).toFixed(2)}`, 344, 200, (x) => drawBear(x, { f: 1, ...o, t: i * dt })); };
   S(10, .1, { pose: 'lie' }, 'lie'); S(15, 1 / 15, { pose: 'scratch' }, 'gãi'); S(10, .14, { pose: 'burp' }, 'ợ'); S(5, .9, { pose: 'sleep' }, 'ngủ');
   for (const f of [.7, .4, .15]) S(1, 0, { pose: 'sleep', f }, 'ngủ ' + f); S(2, .12, { pose: 'wake', f: .1 }, 'dậy'); }
+if (set === 'swell') {   // eat -> belly grows in steps -> pat -> back to idle, frame by frame
+  const S = (n, dt, o, l) => { for (let i = 0; i < n; i++) cell(`${l} ${(i * dt).toFixed(2)}`, 290, 300, (x) => drawBear(x, { ...o, t: i * dt })); };
+  for (const [from, f] of [[0, .25], [.25, .5], [.5, .75], [.75, 1]]) {
+    S(1, 0, { pose: 'chew', f: from, t: 1.5 }, `nhai ${from}`);
+    S(9, .1, { pose: 'swell', from, f }, `phình ${from}→${f}`);
+    S(10, .11, { pose: 'pat', f }, 'vỗ');
+    S(1, 0, { pose: 'idle', f, t: 0 }, 'thường');
+  }
+}
 if (set === 'icon') { document.body.style.background = 'transparent'; g.innerHTML = ''; const c = document.createElement('canvas'); c.width = c.height = 1024; g.append(c); const x = c.getContext('2d'); x.scale(4.8, 4.8); x.translate(106.7, 201); drawBear(x, { pose: 'idle', f: 1, t: 3 }); }
 document.title = 'ready';
 </script>
