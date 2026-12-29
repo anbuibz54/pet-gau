@@ -25,7 +25,10 @@ jobs:
         run: |
           $rel = 'src-tauri/target/release'
           New-Item -ItemType Directory pkg | Out-Null
-          Copy-Item "$rel/pet-gau.exe", "$rel/WebView2Loader.dll" pkg
+          Copy-Item "$rel/pet-gau.exe" pkg
+          $dll = Get-ChildItem src-tauri/target -Recurse -Filter WebView2Loader.dll | Select-Object -First 1
+          if (-not $dll) { Get-ChildItem src-tauri/target/release | Out-Host; throw 'WebView2Loader.dll not found' }
+          Copy-Item $dll.FullName pkg
           Compress-Archive -Path pkg/* -DestinationPath pet-gau-windows.zip
       - uses: actions/upload-artifact@v4
         with:
