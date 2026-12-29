@@ -46,7 +46,25 @@ if (set === 'scenes') {   // every GIF scene, labelled with the original file na
     };  }
 }
 if (set === 'bellies') for (const f of [0, .25, .5, .75, 1]) B('bụng ' + f, { pose: 'idle', f, t: 1 }, 290);
-if (set === 'fit') { document.body.style.margin = 0; g.innerHTML = ''; const c = document.createElement('canvas'); c.width = c.height = 360; g.append(c); const x = c.getContext('2d'); x.translate(180, 306); drawBear(x, { pose: 'idle', f: 1, t: 3 }); }
+if (set === 'match') {   // GIF frame (left, 1 unit = 1 sprite px) against the drawn bear (right), same ground line
+  const ref = async (id, i, label) => {
+    const c = CLIPS.find((k) => k.id === id), img = new Image(); img.src = `/ui/scenes/${id}.png`; await img.decode();
+    cell(label, 344, 330, (x) => x.drawImage(img, (i % c.cols) * c.w, Math.floor(i / c.cols) * c.h, c.w, c.h, -c.w / 2, -c.h + 14, c.w, c.h));
+  };
+  await ref('jump', 0, 'GIF Jump #0'); B('idle f0', { pose: 'idle', f: 0, t: 1 }, 344, 330); B('walk f0', { pose: 'walk', f: 0, t: .3 }, 344, 330); B('trot f0', { pose: 'trot', f: 0, t: .1, dir: 1 }, 344, 330);
+  await ref('go_wave', 0, 'GIF Go #0'); B('idle f.5', { pose: 'idle', f: .5, t: 1 }, 344, 330); B('walk f.5', { pose: 'walk', f: .5, t: .3 }, 344, 330); B('trot f.5', { pose: 'trot', f: .5, t: .1, dir: 1 }, 344, 330);
+  await ref('belly', 0, 'GIF 뱃살 #0'); B('idle f1', { pose: 'idle', f: 1, t: 1 }, 344, 330); B('walk f1', { pose: 'walk', f: 1, t: .3 }, 344, 330); B('trot f1', { pose: 'trot', f: 1, t: .1, dir: 1 }, 344, 330);
+}
+if (set === 'gait') {   // 8 frames of walk and of run, facing left and right; the GIF bear for reference first
+  const S = (kind, dir, f) => { for (let i = 0; i < 8; i++) B(`${kind} ${dir < 0 ? '←' : '→'} ${i}`, { pose: kind, f, t: 1 + i / 8 / (kind === 'walk' ? 1.25 : 2.4), dir }, 240, 300); };
+  const ref = async (id, i, label) => {
+    const c = CLIPS.find((k) => k.id === id), img = new Image(); img.src = `/ui/scenes/${id}.png`; await img.decode();
+    cell(label, 240, 300, (x) => x.drawImage(img, (i % c.cols) * c.w, Math.floor(i / c.cols) * c.h, c.w, c.h, -c.w / 2, -c.h + 14, c.w, c.h));
+  };
+  await ref('jump', 0, 'GIF Jump #0'); await ref('jump', 4, 'GIF Jump #4'); await ref('go_wave', 0, 'GIF Go #0'); await ref('smile', 0, 'GIF Smile #0');
+  B('idle', { pose: 'idle', f: 0, t: 1 }, 240, 300); B('idle f.5', { pose: 'idle', f: .5, t: 1 }, 240, 300); B('idle f1', { pose: 'idle', f: 1, t: 1 }, 240, 300); B('hungry', { pose: 'idle', f: 0, t: 1 }, 240, 300);
+  S('walk', -1, 0); S('walk', 1, 0); S('trot', -1, 0); S('trot', 1, 0); S('trot', -1, 1);
+} if (set === 'fit') { document.body.style.margin = 0; g.innerHTML = ''; const c = document.createElement('canvas'); c.width = c.height = 360; g.append(c); const x = c.getContext('2d'); x.translate(180, 306); drawBear(x, { pose: 'idle', f: 1, t: 3 }); }
 if (set === 'strip') {   // frames of the lying states in order
   const S = (n, dt, o, l) => { for (let i = 0; i < n; i++) cell(`${l} ${(i * dt).toFixed(2)}`, 344, 200, (x) => drawBear(x, { f: 1, ...o, t: i * dt })); };
   S(10, .1, { pose: 'lie' }, 'lie'); S(15, 1 / 15, { pose: 'scratch' }, 'gãi'); S(10, .14, { pose: 'burp' }, 'ợ'); S(5, .9, { pose: 'sleep' }, 'ngủ');

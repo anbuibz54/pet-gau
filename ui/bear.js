@@ -160,8 +160,51 @@ function bodyShape(B) {
 
 const move = (pts, dx, dy) => pts.map(([x, y]) => [x + dx, y + dy]);
 
-function headShapes(puff = 0) {
-  const out = [HEAD];
+// ---------- feet and gait ----------
+// The GIF bear stands on two small round feet and has stub arms (Jump, Go). Those are drawn here with
+// the same ink and cream; the walk and the run are made of keyframes, 8 per cycle, joined by a cyclic
+// Catmull-Rom curve and then drawn on the pixel grid, so the line stays hard.
+const LEG = 6;                    // the body floats this far above the ground, on its feet
+const FOOT = { x: 0.4, rx: 10.5, ry: 5 };
+const cyc = (a, p) => {
+  const n = a.length, x = (((p % 1) + 1) % 1) * n, i = Math.floor(x), u = x - i, g = (k) => a[(i + k + n * 2) % n];
+  const [p0, p1, p2, p3] = [g(-1), g(0), g(1), g(2)];
+  return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u * u * u);
+};
+const half = (a) => a.map((_, i) => a[(i + a.length / 2) % a.length]);   // the right foot is the left one half a cycle later
+// L: left foot height; hop: the whole bear off the ground; sq: squash (+) / stretch (-); arm: how far the
+// left arm swings up (the right one goes the other way, and each arm is opposite to the foot on its side)
+const GAIT = {
+  walk: { hz: 1.25, L: [0, 3, 5, 3, 0, 0, 0, 0], hop: [0, 1, 2, 1, 0, 1, 2, 1], sq: [0.03, 0.01, -0.01, 0, 0.03, 0.01, -0.01, 0], sway: 0.045, arm: 7, out: 15, lean: 0, ear: 1.6 },
+  trot: { hz: 2.4, L: [0, 0, 6, 10, 10, 8, 6, 2], hop: [3, 0, 6, 10, 3, 0, 6, 10], sq: [0.07, 0.04, -0.03, -0.06, 0.07, 0.04, -0.03, -0.06], sway: 0.025, arm: 12, out: 19, lean: -0.06, ear: 2.4 },
+};
+/** The numbers for one frame of a gait; amp eases it in so that idle -> walk -> trot has no jump. */
+export function gait(kind, t, amp = 1) {
+  const G = GAIT[kind], p = t * G.hz, R = half(G.L);
+  const sw = Math.sin(p * TAU), lag = (d) => cyc(G.hop, p - d);
+  return {
+    feet: [Math.max(0, cyc(G.L, p)) * amp, Math.max(0, cyc(R, p)) * amp],
+    hop: cyc(G.hop, p) * amp,
+    sq: cyc(G.sq, p) * amp,
+    lean: (G.lean + sw * G.sway) * amp,
+    arm: [Math.cos((p - 0.44) * TAU) * -G.arm * amp, Math.cos((p - 0.44) * TAU) * G.arm * amp],
+    ear: (cyc(G.hop, p) - lag(1.5 / 8)) * G.ear * amp,   // the ears follow the head one or two frames late
+    out: G.out,
+    swing: sw * amp,
+  };
+}
+
+// The ears are the points of the head outline that are high and wide: they hang from their roots.
+function ears(pts, dy) {
+  if (!dy) return pts;
+  return pts.map(([x, y]) => {
+    const w = clamp01((Math.abs(x) - 56) / 10) * clamp01((-106 - y) / 35);
+    return [x, y + dy * w];
+  });
+}
+
+function headShapes(puff = 0, ear = 0) {
+  const out = [ears(HEAD, ear)];
   if (puff > 0) out.push(ellipse(-64, -76, 13 + puff * 5, 12 + puff * 3), ellipse(64, -76, 13 + puff * 5, 12 + puff * 3));
   return out;
 }
@@ -218,10 +261,11 @@ function hands(ctx, [a, b, k = 0]) {
   for (const s of [-1, 1]) line(ctx, pts.map(([x, y]) => [cx + s * x, y]), 3);
 }
 
-function face(ctx, { eyes = 'dot', mouth = 'tongue', t = 0, puff = 0, lift = 0, hold = null }) {
+function face(ctx, { eyes = 'dot', mouth = 'tongue', t = 0, puff = 0, lift = 0, hold = null, ear = 0, look = 0 }) {
   const m = mouthOf(mouth === 'chew' ? ['smile', 'open', Math.sin(t * 13) > 0 ? 1 : 0] : mouth), out = puff * 5;
   ctx.save(); ctx.translate(0, -lift);
-  for (const st of FOLDS) line(ctx, st, 2.6);
+  for (const st of FOLDS) line(ctx, st.map(([x, y]) => [x, y + ear * clamp01((-106 - y) / 35)]), 2.6);
+  ctx.translate(look, 0);   // the face turns a little the way the bear goes, like the head in the jump GIF
   ctx.fillStyle = C.tan;
   for (const b of BLUSH) { trace(ctx, b.map(([x, y]) => [x + Math.sign(x) * out, y]), true); ctx.fill(); }
   EYES.forEach(([x, y], i) => {
@@ -260,43 +304,52 @@ export const PAT_EVERY = 5, PAT_LASTS = PAT.length * 0.07;
 const ARM = { rest: [5, 10], out: [26, -4], up: [17, -30], hug: [2, 4] };
 const armOf = (a) => (Array.isArray(a) ? [0, 1].map((i) => lerp(ARM[a[0]][i], ARM[a[1]][i], clamp01(a[2]))) : ARM[a]);
 
-function shorts(ctx, B, step) {
-  const sx = B.hw / BODY_HW[1], lift = 4;
-  const pts = SHORTS_ROUND.map(([x, y], i) => {
-    const bottom = i >= 13;   // the lower edge of the shorts; its two ends are the legs
-    const dy = bottom && x > 14 ? Math.max(0, step) * lift : bottom && x < -14 ? Math.max(0, -step) * lift : 0;
-    return [x * sx, y - dy];
-  });
-  group(ctx, [curve(pts, true)], C.blue);
+// Only the belly GIF wears shorts, so the skinny bear has none; they rise from the hem as the belly grows.
+function shorts(ctx, B) {
+  const k = clamp01((B.u - 0.3) / 0.25);
+  if (k <= 0) return;
+  const sx = B.hw / BODY_HW[1];
+  group(ctx, [curve(SHORTS_ROUND.map(([x, y]) => [x * sx, -1.8 + (y + 1.8) * k]), true)], C.blue);
 }
 
 // o.arms: 'pat' | 'swing' | 'beg' | 'hold' | 'stretch' | 'pole' | 'out' | [from, to, k] of ARM keys
 function upright(ctx, o) {
   const { f, t, arms = 'pat', step = 0, bob = 0, lean = 0, puff = 0, jiggle = 0, item = null, patFrame = null } = o;
+  const { hop = 0, feet = [0, 0], armSwing = null, armOut = null, ear = 0, look = 0 } = o;
   const B = size(f);
   B.hw *= 1 + jiggle * 0.03;
   const up = B.rise - bob, S = [-1, 1];
 
-  ctx.save(); ctx.rotate(lean);
+  ctx.save(); ctx.rotate(lean); ctx.translate(0, -(LEG + hop));
   const side = (s, out, down, w = B.aw) => {
     const rx = s * (B.hw - 9), ry = B.arm - bob * 0.5;
-    return limb([rx - s * 4, ry], [rx + s * (5 + out * 0.5), ry + down * 0.35], [rx + s * (5 + out), ry + down], w, 2.6);
+    return limb([rx - s * 4, ry], [rx + s * (5 + out * 0.5), ry + down * 0.35], [rx + s * (5 + out), ry + down], w, w * 0.9);
   };
+  // the stub arms of the jump GIF: short, as thick as they are long, round at the tip
+  const stub = (s, out, down) => {
+    const rx = s * (B.hw - 10), ry = B.arm - 4;
+    return limb([rx, ry], [rx + s * out * 0.5, ry + down * 0.5], [rx + s * out, ry + down], 6, 6);
+  };
+  const foot = [-1, 1].map((s, i) => ellipse(s * B.hw * FOOT.x, 2 - feet[i], FOOT.rx, FOOT.ry));
   const nubs = [];
   // a clip can name the paw shape itself, even on a belly too small to pat by itself
   const patting = arms === 'pat' && (f >= 0.3 || (patFrame && patFrame !== 'rest'));
   const pat = patFrame ?? (patting ? PAT[Math.floor((t % PAT_EVERY) / 0.07)] ?? 'rest' : 'rest');
   if (patting && pat !== 'rest') nubs.push(curve(move(FLIPPER, 66 - B.hw + (pat === 'half' ? 4 : 0), B.arm + 44), true));
-  if (arms === 'swing') for (const s of S) nubs.push(side(s, key(f, 14, 8), 6 - s * step * 8));
-  if (arms === 'out') for (const s of S) nubs.push(side(s, ARM.out[0], ARM.out[1] + s * step * 5));
+  if (arms === 'swing' || arms === 'out') {
+    for (const s of S) {
+      const raise = armSwing ? armSwing[s < 0 ? 0 : 1] : s * step * 7;
+      nubs.push(stub(s, armOut ?? (arms === 'out' ? 19 : key(f, 15, 12)), (arms === 'out' ? 3 : 9) - raise));
+    }
+  }
   if (arms === 'stretch') for (const s of S) nubs.push(side(s, ...ARM.up));
   if (Array.isArray(arms)) for (const s of S) nubs.push(side(s, ...armOf(arms)));
   if (arms === 'pole') nubs.push(side(-1, ...ARM.rest));
-  group(ctx, [...nubs, bodyShape(B), ...headShapes(puff).map((h) => move(h, 0, up))], C.cream, LW, 0.5);
-  shorts(ctx, B, step);
+  group(ctx, [...foot, ...nubs, bodyShape(B), ...headShapes(puff, ear).map((h) => move(h, 0, up))], C.cream, LW, 0.5);
+  shorts(ctx, B);
   ctx.save(); ctx.translate(0, up);
   const clasp = arms === 'beg' ? ['shut', 'mid', Math.sin(t * 5) > 0 ? 1 : 0] : null;
-  face(ctx, { t, puff, hold: clasp, ...o.face });
+  face(ctx, { t, puff, hold: clasp, ear, look, ...o.face });
   ctx.restore();
   if (patting) {
     const k = (B.hw - 66) * 0.55, pts = move(PAW[pat], k, key(f, -10, 0));
@@ -524,7 +577,7 @@ function petting(t) {
 function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun', from = f }) {
   const hungry = f < 0.3;
   f = clamp01(f) * GIF_F;   // from fullness to belly size
-  const mood = hungry ? { eyes: 'plead', mouth: 'sad' } : { eyes: 'dot', mouth: 'tongue' };
+  const mood = hungry ? { eyes: 'dot', mouth: 'sad' } : { eyes: 'dot', mouth: 'tongue' };   // plain dot eyes like every GIF
   const w = { f, t };
   // the GIF looks left; to look right the whole bear is mirrored
   const facing = (draw) => {
@@ -554,12 +607,12 @@ function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun', from = f }) 
       })));
     }
     case 'walk': {   // slow shuffle; a side-to-side waddle when round
-      const s = Math.sin(t * lerp(5, 6.5, f));
-      return facing(() => upright(ctx, { ...w, step: s, bob: Math.abs(s) * 1.5, lean: s * lerp(0.025, 0.06, f), arms: 'swing', face: mood }));
+      const g = gait('walk', t, ease(clamp01(t / 0.2)));
+      return facing(() => squashed(g.sq, () => upright(ctx, { ...w, feet: g.feet, hop: g.hop, lean: g.lean * lerp(1, 1.8, f), armSwing: g.arm, armOut: g.out, ear: g.ear, look: -3, arms: 'swing', face: mood })));
     }
     case 'trot': {
-      const s = Math.sin(t * 15);
-      return facing(() => upright(ctx, { ...w, step: s, bob: Math.abs(s) * 5, lean: -0.05 + s * 0.02, jiggle: s * f, arms: 'out', face: { eyes: hungry ? 'plead' : 'dot', mouth: ['tongue', 'open', Math.abs(s)] } }));
+      const g = gait('trot', t, ease(clamp01(t / 0.25)));
+      return facing(() => squashed(g.sq, () => upright(ctx, { ...w, feet: g.feet, hop: g.hop, lean: g.lean, armSwing: g.arm, armOut: g.out, ear: g.ear, look: -4, jiggle: g.swing * 8 * f, arms: 'out', face: { eyes: 'dot', mouth: ['tongue', 'open', 0.5 + 0.5 * Math.sin(t * 15)] } })));
     }
     case 'chew': {
       const k = Math.sin(t * 13);
@@ -592,12 +645,12 @@ function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun', from = f }) 
       upright(ctx, { ...w, bob: Math.sin(k * Math.PI) * 5, arms: ['rest', 'up', ease(Math.min(1, k * 3))], face: { eyes: 'squeeze', mouth: ['smile', 'yawn', ease(Math.min(1, k * 3))] } });
     });
     case 'sign': {
-      const B = size(f), top = -181 + B.rise, bob = Math.sin(t * 4) > 0 ? 1 : 0, rise = clamp01(t / 0.35);
+      const B = size(f), top = -181 - LEG + B.rise, bob = Math.sin(t * 4) > 0 ? 1 : 0, rise = clamp01(t / 0.35);
       const x = Math.min(104, Math.max(B.hw + 10, 60 + B.hw * 0.45));
       facing(() => {
         line(ctx, [[x, -14], [x + 1, -100], [x, top - 6 + (1 - rise) * 30]], 11);
         line(ctx, [[x, -14], [x + 1, -100], [x, top - 6 + (1 - rise) * 30]], 4, '#DDAE72');
-        upright(ctx, { ...w, bob, arms: 'pole', face: hungry ? { eyes: 'plead', mouth: 'smile' } : { eyes: 'dot', mouth: 'smile' } });
+        upright(ctx, { ...w, bob, arms: 'pole', face: hungry ? { eyes: 'dot', mouth: 'sad' } : { eyes: 'dot', mouth: 'smile' } });
         const y = B.arm - 3;
         group(ctx, [limb([BODY_CX + B.hw - 5, y + 2], [(B.hw + x) / 2, y], [x + 2, y - 1], B.aw, B.aw)], C.cream);
         ctx.fillStyle = C.cream; trace(ctx, ellipse(BODY_CX + B.hw - 8, y + 2, B.aw + 2, B.aw + 1), true); ctx.fill();
@@ -608,7 +661,7 @@ function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun', from = f }) 
       facing(() => upright(ctx, { ...w, ...petting(t), arms: 'pat' }));
       for (let i = 0; i < 3; i++) {
         const p = (t * 0.6 + i / 3) % 1;
-        if (p > 0.08 && p < 0.92) heart(ctx, (i - 1) * 46 + Math.sin(p * 8 + i) * 6, -196 + size(f).rise - p * 36, 8 + p * 3);
+        if (p > 0.08 && p < 0.92) heart(ctx, (i - 1) * 46 + Math.sin(p * 8 + i) * 6, -196 - LEG + size(f).rise - p * 36, 8 + p * 3);
       }
       return;
     }
