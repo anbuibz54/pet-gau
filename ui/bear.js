@@ -161,36 +161,30 @@ function bodyShape(B) {
 const move = (pts, dx, dy) => pts.map(([x, y]) => [x + dx, y + dy]);
 
 // ---------- feet and gait ----------
-// The GIF bear stands on two small round feet and has stub arms (Jump, Go). Those are drawn here with
-// the same ink and cream; the walk and the run are made of keyframes, 8 per cycle, joined by a cyclic
-// Catmull-Rom curve and then drawn on the pixel grid, so the line stays hard.
+// The GIF bear stands on two small round feet, baked into the same traced outline as the body
+// (see docs/model-sheet.md: every GIF, including mid-run, measures as a single silhouette piece
+// at the feet, never two independently-moving parts). So the feet never move here, in any gait
+// frame: same position as idle, always. That was the bug in the first two redraws — an extra,
+// separately-animated foot shape laid over the already-correct traced feet, which is what read as
+// curled/bent legs. All the gait's motion instead comes from what the Jump GIF actually measures:
+// a big whole-body bounce (no rotation, ever), both stub arms swinging out together at the peak,
+// and only a small squash/stretch (the source art barely squashes, under 5%).
 const LEG = 6;                    // the body floats this far above the ground, on its feet
 const FOOT = { x: 0.4, rx: 10.5, ry: 5 };
-const cyc = (a, p) => {
-  const n = a.length, x = (((p % 1) + 1) % 1) * n, i = Math.floor(x), u = x - i, g = (k) => a[(i + k + n * 2) % n];
-  const [p0, p1, p2, p3] = [g(-1), g(0), g(1), g(2)];
-  return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u * u * u);
-};
-const half = (a) => a.map((_, i) => a[(i + a.length / 2) % a.length]);   // the right foot is the left one half a cycle later
-// L: left foot height; hop: the whole bear off the ground; sq: squash (+) / stretch (-); arm: how far the
-// left arm swings up (the right one goes the other way, and each arm is opposite to the foot on its side)
 const GAIT = {
-  walk: { hz: 1.25, L: [0, 4, 7, 4, 0, 0, 0, 0], hop: [0, 1.5, 3, 1.5, 0, 1.5, 3, 1.5], sq: [0.04, 0.02, -0.02, 0, 0.04, 0.02, -0.02, 0], sway: 0.07, arm: 11, out: 19, lean: 0, ear: 1.9 },
-  trot: { hz: 2.4, L: [0, 0, 8, 11, 11, 9, 7, 2], hop: [4, 0, 8, 12, 4, 0, 8, 12], sq: [0.1, 0.06, -0.05, -0.09, 0.1, 0.06, -0.05, -0.09], sway: 0.035, arm: 20, out: 26, lean: -0.12, ear: 2.0 },
+  walk: { hz: 1.4, hop: 6, sq: 0.02, out: 10, down: -4, ear: 0.35 },
+  trot: { hz: 2.6, hop: 22, sq: 0.045, out: 26, down: -14, ear: 0.5 },
 };
+const bounce = (p) => (1 - Math.cos(p * TAU)) / 2;   // 0 at ground contact, 1 at the peak
+const cyc01 = (p) => ((p % 1) + 1) % 1;
 /** The numbers for one frame of a gait; amp eases it in so that idle -> walk -> trot has no jump. */
 export function gait(kind, t, amp = 1) {
-  const G = GAIT[kind], p = t * G.hz, R = half(G.L);
-  const sw = Math.sin(p * TAU), lag = (d) => cyc(G.hop, p - d);
+  const G = GAIT[kind], p = cyc01(t * G.hz), b = bounce(p);
+  const hop = b * G.hop * amp, hopLag = bounce(cyc01(p - 1.5 / 8)) * G.hop * amp;
   return {
-    feet: [Math.max(0, cyc(G.L, p)) * amp, Math.max(0, cyc(R, p)) * amp],
-    hop: cyc(G.hop, p) * amp,
-    sq: cyc(G.sq, p) * amp,
-    lean: (G.lean + sw * G.sway) * amp,
-    arm: [Math.cos((p - 0.44) * TAU) * -G.arm * amp, Math.cos((p - 0.44) * TAU) * G.arm * amp],
-    ear: (cyc(G.hop, p) - lag(1.5 / 8)) * G.ear * amp,   // the ears follow the head one or two frames late
-    out: G.out,
-    swing: sw * amp,
+    hop, sq: Math.cos(p * TAU) * G.sq * amp,
+    armOut: lerp(6, G.out, b * amp), armDown: lerp(8, G.down, b * amp),
+    ear: (hop - hopLag) * G.ear, reach: b * amp,
   };
 }
 
@@ -225,12 +219,25 @@ export const MOUTH = {
   oh: mouth({ w: 14, h: 22, dy: 8, tw: 8.5, th: 16, me: 0.3 }),             // clap GIF
   burp: mouth({ w: 14, h: 13, dy: 8, tw: 8, th: 6, me: 0.1 }),
   yawn: mouth({ w: 15, h: 17, dy: 8, tw: 9.5, th: 8, me: 0.2 }),
+  run: { ...mouth({ me: 0.08 }), run: true },   // the Go GIF's open grin, traced whole (see below)
 };
 const blend = (a, b, k) => Object.fromEntries(Object.keys(a).map((n) => [n, lerp(a[n], b[n], k)]));
 // a mouth is a name, or [from, to, how far between them]
 const mouthOf = (m) => (Array.isArray(m) ? blend(MOUTH[m[0]], MOUTH[m[1]], clamp01(m[2])) : MOUTH[m]);
 
+// Traced from the Go GIF frame 0 (ink outline and tongue, relative to NOSE): a round, open grin with
+// a cat-like "w" notch at the top, not the plain centred oval the first two redraws used — see
+// docs/model-sheet.md ("Mouth, traced instead of guessed"). Used only for the running pose.
+const MOUTH_RUN_INK = [[-9.3, 9.3], [-6.9, 13.4], [-4.2, 16.4], [-3.7, 21.1], [-0.6, 24.6], [4.1, 25.3], [8.1, 23.3], [10.7, 19.7], [10.9, 15.2], [12.5, 12.2], [14.1, 8.1], [10.3, 9.6], [5.7, 9.4], [2.2, 7.4], [-1.6, 10.1], [-5.9, 9.2]];
+const MOUTH_RUN_TONGUE = [[2.8, 11.7], [-0.1, 12.9], [-0.8, 15.3], [-0.1, 18.4], [1.1, 21.1], [3.8, 21.8], [6.1, 20.0], [6.4, 17.0], [7.0, 14.5], [5.2, 13.0]];
+
 function drawMouth(ctx, m) {
+  if (m.run) {
+    const at = (pts) => pts.map(([x, y]) => [NOSE[0] + x, NOSE[1] + y]);
+    ctx.fillStyle = C.ink; trace(ctx, curve(at(MOUTH_RUN_INK), true), true); ctx.fill();
+    ctx.fillStyle = C.mouth; trace(ctx, curve(at(MOUTH_RUN_TONGUE), true), true); ctx.fill();
+    return;
+  }
   const x = NOSE[0] + m.dx, y = NOSE[1] + m.dy, w = m.w / 2;
   if (m.h < 2.5) {
     line(ctx, [[x - w, y], [x - w / 2, y + m.c], [x, y + m.c * 0.15], [x + w / 2, y + m.c], [x + w, y]], 3);
@@ -315,7 +322,7 @@ function shorts(ctx, B) {
 // o.arms: 'pat' | 'swing' | 'beg' | 'hold' | 'stretch' | 'pole' | 'out' | [from, to, k] of ARM keys
 function upright(ctx, o) {
   const { f, t, arms = 'pat', step = 0, bob = 0, lean = 0, puff = 0, jiggle = 0, item = null, patFrame = null } = o;
-  const { hop = 0, feet = [0, 0], armSwing = null, armOut = null, ear = 0, look = 0 } = o;
+  const { hop = 0, feet = [0, 0], armSwing = null, armOut = null, armDown = null, ear = 0, look = 0 } = o;
   const B = size(f);
   B.hw *= 1 + jiggle * 0.03;
   const up = B.rise - bob, S = [-1, 1];
@@ -339,7 +346,7 @@ function upright(ctx, o) {
   if (arms === 'swing' || arms === 'out') {
     for (const s of S) {
       const raise = armSwing ? armSwing[s < 0 ? 0 : 1] : s * step * 7;
-      nubs.push(stub(s, armOut ?? (arms === 'out' ? 19 : key(f, 15, 12)), (arms === 'out' ? 3 : 9) - raise));
+      nubs.push(stub(s, armOut ?? (arms === 'out' ? 19 : key(f, 15, 12)), armDown ?? (arms === 'out' ? 3 : 9) - raise));
     }
   }
   if (arms === 'stretch') for (const s of S) nubs.push(side(s, ...ARM.up));
@@ -606,13 +613,13 @@ function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun', from = f }) 
         face: { eyes: 'happy', mouth: 'smile' },
       })));
     }
-    case 'walk': {   // slow shuffle; a side-to-side waddle when round
+    case 'walk': {   // a calm version of the Jump GIF's bounce: feet untouched, a gentle hop, arms barely swinging
       const g = gait('walk', t, ease(clamp01(t / 0.2)));
-      return facing(() => squashed(g.sq, () => upright(ctx, { ...w, feet: g.feet, hop: g.hop, lean: g.lean * lerp(1, 1.8, f), armSwing: g.arm, armOut: g.out, ear: g.ear, look: -3, arms: 'swing', face: mood })));
+      return facing(() => squashed(g.sq, () => upright(ctx, { ...w, hop: g.hop, armOut: g.armOut, armDown: g.armDown, ear: g.ear, jiggle: g.reach * 2 * f, look: -3, arms: 'out', face: mood })));
     }
-    case 'trot': {
+    case 'trot': {   // the Jump GIF's bounce at full size and speed: big hop, arms flung out together at the peak
       const g = gait('trot', t, ease(clamp01(t / 0.25)));
-      return facing(() => squashed(g.sq, () => upright(ctx, { ...w, feet: g.feet, hop: g.hop, lean: g.lean, armSwing: g.arm, armOut: g.out, ear: g.ear, look: -4, jiggle: g.swing * 8 * f, arms: 'out', face: { eyes: 'dot', mouth: ['tongue', 'open', 0.5 + 0.5 * Math.sin(t * 15)] } })));
+      return facing(() => squashed(g.sq, () => upright(ctx, { ...w, hop: g.hop, armOut: g.armOut, armDown: g.armDown, ear: g.ear, jiggle: g.reach * 6 * f, look: -4, arms: 'out', face: { eyes: 'dot', mouth: 'run' } })));
     }
     case 'chew': {
       const k = Math.sin(t * 13);
