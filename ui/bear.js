@@ -186,8 +186,8 @@ const move = (pts, dx, dy) => pts.map(([x, y]) => [x + dx, y + dy]);
 // the app was tuned against; keep that same reference now that the feet come only from bodyShape().
 const LEG = 2.0;
 const GAIT = {
-  walk: { hz: 1.4, hop: 6, sq: 0.02, out: 10, down: -4, ear: 0.35 },
-  trot: { hz: 2.6, hop: 22, sq: 0.045, out: 26, down: -14, ear: 0.5 },
+  walk: { hz: 1.3, hop: 5, sq: 0.018, out: 9, down: -3, ear: 0.3, lean: 0.07 },
+  trot: { hz: 2.6, hop: 22, sq: 0.045, out: 26, down: -14, ear: 0.5, lean: 0 },
 };
 const bounce = (p) => (1 - Math.cos(p * TAU)) / 2;   // 0 at ground contact, 1 at the peak
 const cyc01 = (p) => ((p % 1) + 1) % 1;
@@ -195,10 +195,15 @@ const cyc01 = (p) => ((p % 1) + 1) % 1;
 export function gait(kind, t, amp = 1) {
   const G = GAIT[kind], p = cyc01(t * G.hz), b = bounce(p);
   const hop = b * G.hop * amp, hopLag = bounce(cyc01(p - 1.5 / 8)) * G.hop * amp;
+  // one hop is one footfall; the body rocks toward whichever foot just took the weight, so the
+  // rock is half the hop's frequency — one full left-right sway spans two hops, the way a real
+  // step-step cadence does. Trot's lean is 0 (the Jump GIF it's built from never tilts, see below).
+  const stride = cyc01(t * G.hz / 2);
   return {
     hop, sq: Math.cos(p * TAU) * G.sq * amp,
     armOut: lerp(0, G.out, b * amp), armDown: lerp(0, G.down, b * amp),
     ear: (hop - hopLag) * G.ear, reach: b * amp,
+    lean: Math.sin(stride * TAU) * G.lean * amp,
   };
 }
 
@@ -325,12 +330,39 @@ export const PAT_EVERY = 5, PAT_LASTS = PAT.length * 0.07;
 const ARM = { rest: [5, 10], out: [26, -4], up: [17, -30], hug: [2, 4] };
 const armOf = (a) => (Array.isArray(a) ? [0, 1].map((i) => lerp(ARM[a[0]][i], ARM[a[1]][i], clamp01(a[2]))) : ARM[a]);
 
-// Only the belly GIF wears shorts, so the skinny bear has none; they rise from the hem as the belly grows.
-function shorts(ctx, B) {
+// Only the belly GIF wears shorts, so the skinny bear has none; they rise from the hem as the belly
+// grows. In the GIF the blue is just a colour fill between the waistband seam and the body's own
+// outline below it — the same ink line that bounds the whole body is what shows at the hem, there
+// is no second outline drawn around the shorts. Built here the same way, from this frame's own
+// bodyShape() points (indices WAIST_L..WAIST_R run along the body's own silhouette from one hip,
+// through the feet, to the other), so the shorts deform with the body automatically — belly
+// breathing, gait bounce, lean, all of it — instead of being a separately scaled, separately
+// outlined shape stuck on top.
+const WAIST_L = 9, WAIST_R = 38;   // BODY_THIN/BODY_ROUND indices: where the waistband meets the body, each side
+function shorts(ctx, body, B) {
   const k = clamp01((B.u - 0.3) / 0.25);
   if (k <= 0) return;
-  const sx = B.hw / BODY_HW[1];
-  group(ctx, [curve(SHORTS_ROUND.map(([x, y]) => [x * sx, -1.8 + (y + 1.8) * k]), true)], C.blue);
+  const hidden = -4;                               // near the feet: where the waistband starts out, before it grows in
+  // Every hem point is pulled toward `hidden` by the same k as the waist anchors below (not just
+  // the two ends): at k=0 the whole hem reads as a flat sliver at the hem height and at k=1 it is
+  // the body's true contour, with the anchors always landing exactly where the waist curve starts,
+  // instead of the waist curve being reveal-animated while the hem stayed at full height — the gap
+  // between those two was showing as a stray wedge of blue above the waistband.
+  const raw = body.slice(WAIST_L, WAIST_R + 1);
+  const hem = raw.map(([x, y]) => [x, lerp(hidden, y, k)]);
+  const left = hem[0], right = hem[hem.length - 1];
+  const rawMid = (raw[0][1] + raw[raw.length - 1][1]) / 2 - 3;
+  const mid = [(left[0] + right[0]) / 2, lerp(hidden, rawMid, k)];
+  const waistCtrl = [right, mid, left];
+  // Not wobbled here: the hem would then disagree with the body's own independently-wobbled ink
+  // line right next to it, and the waist edge would disagree with its own seam line below (line()
+  // wobbles that separately) — both would occasionally show a sliver of blue poking past a black
+  // line that was supposed to cover it. A smooth fill under two already-wobbled, fairly wide
+  // strokes (the body's and the seam's) reads as flush; it does not need its own jitter too.
+  ctx.fillStyle = C.blue;
+  trace(ctx, [...hem, ...curve(waistCtrl)], true);
+  ctx.fill();
+  line(ctx, waistCtrl, LW, C.ink);   // only the waistband seam gets its own ink line
 }
 
 // o.arms: 'pat' | 'swing' | 'beg' | 'hold' | 'stretch' | 'pole' | 'out' | [from, to, k] of ARM keys
@@ -365,8 +397,9 @@ function upright(ctx, o) {
   if (arms === 'stretch') for (const s of S) nubs.push(side(s, ...ARM.up));
   if (Array.isArray(arms)) for (const s of S) nubs.push(side(s, ...armOf(arms)));
   if (arms === 'pole') nubs.push(side(-1, ...ARM.rest));
-  group(ctx, [...nubs, bodyShape(B), ...headShapes(puff, ear).map((h) => move(h, 0, up))], C.cream, LW, 0.5);
-  shorts(ctx, B);
+  const bodyPts = bodyShape(B);
+  group(ctx, [...nubs, bodyPts, ...headShapes(puff, ear).map((h) => move(h, 0, up))], C.cream, LW, 0.5);
+  shorts(ctx, bodyPts, B);
   ctx.save(); ctx.translate(0, up);
   face(ctx, { t, puff, ear, look, ...o.face });
   ctx.restore();
@@ -625,9 +658,9 @@ function pose(ctx, { pose, f, t, dir = -1, text = '', food = 'bun', from = f }) 
         face: { eyes: 'happy', mouth: 'smile' },
       })));
     }
-    case 'walk': {   // a calm version of the Jump GIF's bounce: feet untouched, a gentle hop, arms barely swinging
+    case 'walk': {   // a calm version of the Jump GIF's bounce: feet untouched, a gentle hop, a side-to-side rock
       const g = gait('walk', t, ease(clamp01(t / 0.2)));
-      return facing(() => squashed(g.sq, () => upright(ctx, { ...w, hop: g.hop, armOut: g.armOut, armDown: g.armDown, ear: g.ear, jiggle: g.reach * 2 * f, look: -3, arms: 'out', face: mood })));
+      return facing(() => squashed(g.sq, () => upright(ctx, { ...w, hop: g.hop, lean: g.lean, armOut: g.armOut, armDown: g.armDown, ear: g.ear, jiggle: g.reach * 2 * f, look: -3, arms: 'out', face: mood })));
     }
     case 'trot': {   // the Jump GIF's bounce at full size and speed: big hop, arms flung out together at the peak
       const g = gait('trot', t, ease(clamp01(t / 0.25)));

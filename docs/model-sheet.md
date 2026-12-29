@@ -122,3 +122,49 @@ Two follow-ups once the `FOOT` ellipse was gone:
   units above where it used to sit. Recalibrated `LEG` to 2.0 so the new lowest point lands at the
   same place the old one did — checked by rendering the same `idle` cell through the old and new
   code side by side at identical scale and confirming the two line up.
+
+## Owner feedback round 4 (docs/owner-feedback-4-pants.png): pants looked stuck on, and the walk
+
+### Pants, traced technique instead of a scaled sticker
+
+`shorts()` used to draw `SHORTS_ROUND` — a shape traced once from the belly GIF — as its own fully
+outlined, independently scaled piece on top of the body (`group(ctx, [...], C.blue)`, which strokes
+*and* fills). Opening the belly GIF's own frames (`뱃살 Sticker.gif`) and zooming in on the blue
+region shows it is **not** a separate outlined shape at all: it is a colour fill bounded above by the
+waistband seam (its own ink line) and below/to the sides by the body's *own* silhouette — the same
+ink line that bounds the whole bear is what shows at the hem, there is no second line drawn around
+the shorts, the same way the tan muzzle patch has no outline of its own.
+
+Rebuilt `shorts()` to match that construction directly:
+
+* the hem (bottom and sides) is a slice of **this frame's own `bodyShape()` points**
+  (`WAIST_L`..`WAIST_R`, the two hips through the feet) — not a separately traced/scaled copy — so
+  the shorts deform with the body automatically: belly breathing, gait bounce, lean, all of it, for
+  free, instead of only being scaled by two scalars (`sx`, growth `k`) the way the old shape was.
+* only the waistband is a new curve (hip to hip); it gets the only ink stroke the shorts have.
+* the fill itself is **not wobbled**: wobbling it independently from the body's own already-wobbled
+  outline (or from the waistband's own `line()` wobble) means the two edges disagree frame to frame,
+  which showed up as a stray sliver of blue poking past the ink line that was supposed to cover it.
+  A smooth fill sitting under two already-wobbled, reasonably wide strokes reads as flush; found this
+  by rendering the growth/reveal animation at many intermediate steps and a belly-bounce sweep across
+  fullness levels and gait frames, not just the one screenshot in the feedback.
+* a second version of the same bug: the waistband's "rise from the hem" reveal (`k`) was applied to
+  the waist curve's anchors but not to the hem slice next to it, so at partial reveal the hem still
+  reached the true (un-revealed) hip height while the waistband sat lower — the gap between the two
+  showed as the same kind of stray wedge. Fixed by pulling *every* hem point toward the hidden height
+  by the same `k`, not just the two ends, so hem and waistband always meet exactly.
+
+### Walk gait: a weight shift, not just a bounce
+
+The gait rewrite in the previous round borrowed Jump's bounce (vertical only, never rotates) for both
+`walk` and `trot`. That is right for `trot` (built from Jump directly), but on its own a walk that
+only bobs up and down with no alternation reads as hopping in place, not walking — there is no literal
+walking reference to measure (Go and 춤 are held poses, not strides, see above), so this one is tuned
+by eye against the energy of Go/Jump/춤 rather than traced.
+
+Added a side-to-side rock (`lean`, walk only, `trot`'s stays 0 — the Jump GIF it is built from never
+tilts) at **half the hop's frequency**: one hop is one footfall, and a real step-step cadence sways
+toward whichever foot just took the weight for a full left-right cycle every *two* hops, not one.
+`GAIT.walk.hz` dropped 1.4 → 1.3 and `hop`/`out` eased back slightly (6→5, 10→9) per "làm chậm và nhẹ
+hơn" (slower, lighter — an actual walk, not a jump); the pants and the rest of the body pick up the
+rock for free since they are the same transformed points.
