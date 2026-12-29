@@ -1,6 +1,8 @@
 // Draws the bear and its food in the style of the Chaamna GIFs: cream fur, a thin rough ink line,
 // a tan muzzle with a red tongue. x is counted from the middle of the head, y from the ground upwards
 // as negative numbers. Only the body and shorts change with fullness; the head is the same in every state.
+// Scenes with costumes and props (pose 'clip', and the sleeping pose) are the GIFs' own frames: see scenes.js.
+import { drawClip } from './scenes.js';
 
 export const C = {
   cream: '#FFF3D1', ink: '#000000', blue: '#9BC2EF', blueDark: '#6F9FD6',
@@ -660,6 +662,9 @@ export const BEAR = { w: 344, h: 350, ground: 340 };
 
 /** Paints onto `ctx`, whose transform puts one unit = one GIF pixel at the bear's feet. */
 export function drawBear(ctx, o) {
+  const clip = o.pose === 'clip' ? o.clip : o.pose === 'sleep' && !o.drawn ? 'zzz' : null;
+  if (clip && drawClip(ctx, clip, o.t, o.clipFrame)) return;
+  if (o.pose === 'clip') o = { ...o, pose: 'idle' };   // the sheet is still loading
   seed = (o.frame || 0) % 3; shapeNo = 0;
   // only the sign and the hearts need the full height; the rest is cheaper without it
   const above = o.pose === 'sign' || o.pose === 'pet' ? BEAR.ground : 240;

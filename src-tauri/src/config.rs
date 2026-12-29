@@ -27,6 +27,7 @@ pub struct Tuning {
     pub trot_speed: f64,
     pub sign_every_minutes: f64,
     pub sign_seconds: f64,
+    pub clip_every_seconds: f64,
     pub size: f64,
 }
 
@@ -68,6 +69,7 @@ impl Tuning {
         t.trot_speed = t.trot_speed.clamp(5.0, 4000.0);
         t.sign_every_minutes = t.sign_every_minutes.max(0.1);
         t.sign_seconds = t.sign_seconds.clamp(1.0, 600.0);
+        t.clip_every_seconds = t.clip_every_seconds.max(5.0);
         t.size = t.size.clamp(0.4, 2.0);
         t
     }

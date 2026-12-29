@@ -2,6 +2,7 @@
 
 mod config;
 mod platform;
+mod scenes;
 mod sim;
 
 use std::{
@@ -14,11 +15,22 @@ use config::{Files, Saved};
 use serde::Serialize;
 use sim::{Monitor, Scene, Sim};
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Wry,
 };
+
+/// Shown in the tray, so a bear that looks old can be told apart from an old process still running.
+/// CI sets PETGAU_BUILD to the run number and commit.
+const BUILD: &str = match option_env!("PETGAU_BUILD") {
+    Some(b) => b,
+    None => "local",
+};
+
+fn version() -> String {
+    format!("{} · build {BUILD}", env!("CARGO_PKG_VERSION"))
+}
 
 /// Tray and editor requests, handled by the life loop.
 enum Cmd {
@@ -26,6 +38,8 @@ enum Cmd {
     ToggleHide,
     Unhide,
     Sign(Option<String>),
+    /// Play one of the GIF scenes now (tray menu).
+    Clip(String),
     Quit,
 }
 
@@ -229,6 +243,10 @@ fn live(app: AppHandle, rx: mpsc::Receiver<Cmd>, tune: config::Tuning) {
             Some(Cmd::TogglePause) => sim.paused = !sim.paused,
             Some(Cmd::ToggleHide) => hidden = !hidden,
             Some(Cmd::Unhide) => hidden = false,
+            Some(Cmd::Clip(id)) => {
+                (hidden, sim.paused) = (false, false);
+                sim.play(&id);
+            }
             Some(Cmd::Sign(text)) => {
                 // asking for a sign means wanting to see it
                 (hidden, sim.paused) = (false, false);
@@ -301,15 +319,26 @@ fn build_tray(app: &tauri::App) -> tauri::Result<Tray> {
     let sign = MenuItem::with_id(app, "sign", "Giơ bảng ngay", true, None::<&str>)?;
     let edit = MenuItem::with_id(app, "edit", "Sửa lời nhắn…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Thoát", true, None::<&str>)?;
+    let version_item = MenuItem::with_id(app, "version", format!("Pet Gấu {}", version()), false, None::<&str>)?;
+    let clips = scenes::CLIPS
+        .iter()
+        .map(|c| MenuItem::with_id(app, format!("clip:{}", c.id), c.label, true, None::<&str>))
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let items: Vec<&dyn IsMenuItem<Wry>> = clips.iter().map(|i| i as &dyn IsMenuItem<Wry>).collect();
+    let scenes_menu = Submenu::with_items(app, "Xem cảnh trong GIF", true, &items)?;
     let line = || PredefinedMenuItem::separator(app);
-    let menu = Menu::with_items(app, &[&status, &line()?, &sign, &edit, &line()?, &pause, &hide, &line()?, &quit])?;
+    let menu = Menu::with_items(app, &[&status, &line()?, &sign, &scenes_menu, &edit, &line()?, &pause, &hide, &line()?, &version_item, &quit])?;
     TrayIconBuilder::with_id("tray")
         .icon(app.default_window_icon().expect("icon is built in").clone())
-        .tooltip("Pet Gấu")
+        .tooltip(format!("Pet Gấu {}", version()))
         .menu(&menu)
         .on_menu_event(|app, e| {
             let shared = app.state::<Shared>();
-            match e.id().as_ref() {
+            let id = e.id().as_ref();
+            if let Some(clip) = id.strip_prefix("clip:") {
+                return shared.send(Cmd::Clip(clip.to_string()));
+            }
+            match id {
                 "pause" => shared.send(Cmd::TogglePause),
                 "hide" => shared.send(Cmd::ToggleHide),
                 "sign" => shared.send(Cmd::Sign(None)),
