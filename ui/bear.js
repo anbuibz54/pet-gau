@@ -488,10 +488,13 @@ function lying(ctx, o) {
     [ex - 7, -H * 0.32],
   ], true), 0.7)], C.blue);
 
-  // arm and paw
-  const px = bx - 17 + rake * 12, py = -H * 0.76 - lift * 7;
+  // arm and paw: a short stub resting on (and raking across) the belly, not reaching up toward the
+  // head — the old py (-H*0.76, above the shoulder) is what read as a long neck/arm in owner
+  // feedback; root to paw is now ~26 units at rest, in keeping with the standing arms ("short round
+  // stubs, about as thick as long" — model-sheet.md), not the ~48 it was.
+  const px = bx - 8 + rake * 10, py = -H * 0.22 - lift * 8;
   const [ax, ay] = jelly([px, py]), root = jelly([bx - rx * 0.62, -H * 0.34], 0.6);
-  const elbow = [(root[0] + ax) / 2 - 9, (root[1] + ay) / 2 - 5];
+  const elbow = [(root[0] + ax) / 2 - 6, (root[1] + ay) / 2 + 2];
   group(ctx, [limb(root, elbow, [ax, ay], 10, 9)], C.cream);
   ctx.fillStyle = C.cream; trace(ctx, ellipse(root[0] - 3, root[1] + 3, 12, 11), true); ctx.fill();
   if (busy) for (const i of [0, 1, 2]) line(ctx, [[ax + 14 + i * 4, ay - 9 + i * 8], [ax + 23 + i * 4, ay - 11 + i * 9]], 3.2);

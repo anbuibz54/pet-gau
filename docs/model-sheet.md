@@ -168,3 +168,34 @@ toward whichever foot just took the weight for a full left-right cycle every *tw
 `GAIT.walk.hz` dropped 1.4 → 1.3 and `hop`/`out` eased back slightly (6→5, 10→9) per "làm chậm và nhẹ
 hơn" (slower, lighter — an actual walk, not a jump); the pants and the rest of the body pick up the
 rock for free since they are the same transformed points.
+
+## Owner feedback round 5 (docs/owner-feedback-5-lying.png): the lying pose's "neck"
+
+Opened the screenshot first: a long curved double-line between the head and body, and what reads
+as an overlong arm. Checked whether `lying()`'s head-to-body connection was actually the problem by
+rendering the pose with the arm's `group()` call removed entirely — the head (the real, traced
+`headShapes()`, just rotated/scaled/positioned by `tip()`) and the chest/belly (hand-built ellipses,
+there being no "lying on its back" reference frame to trace one from — the owner's two suggested
+GIFs, Zzz 강아지 and 절망, are a close-up sleeping-on-a-pillow shot and a sitting/wailing pose, neither
+shows the belly) already meet with **no gap at all**. The "neck" was never a body-shape problem:
+
+* The arm is drawn as its own `group()` call (its own ink stroke, same as the body's), separately
+  from the body — fine for a short stub (see the standing arms, same technique), but this one
+  reached from the shoulder up to `py = -H*0.76` — *above* shoulder height, toward where the head
+  sits — at 1.0 fullness that is root-to-paw ~48 units, versus the standing stubs' "about as thick
+  as long" (model-sheet, Look table). A long, thin, independently-outlined shape reaching toward the
+  head reads exactly like a second neck tube.
+* Fixed by having the arm reach *down and across the belly* instead of up past the shoulder
+  (`py = -H*0.22 - lift*8`, root unchanged) — a scratching/resting gesture instead of a reach toward
+  the chin — which also shortens it to ~26 units, matching the standing stubs' proportions.
+* `lie`/`scratch`/`burp`/`sleep` all call the same `lying()`, so this one fix covers all of them —
+  rendered a decade of frames across fullness, scratch phase and the burp squash/sway envelope to
+  confirm none of them show the arm crossing the head or stretching unnaturally; see
+  docs/owner-feedback-5-fixed.png for the before/after next to the closest available reference frame.
+
+**Pose with no matching GIF to trace**: "lying on its back, belly up, legs in the air" has no source
+frame at all — Go Sticker (1) (`go_lie`) is lying curled up/prone with a blanket over its back, Zzz
+is a close sleeping-on-a-pillow shot, 절망 is sitting. The chest/belly shape stays hand-built for this
+reason; what was traceable (the head) already was, and is what's reused here unchanged. If a future
+GIF turns up showing the back-lying pose directly, that would be the thing to re-trace the belly
+against — nothing currently in `~/Downloads/Chaamna` shows it.
