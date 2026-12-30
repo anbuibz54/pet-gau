@@ -6,7 +6,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 // Frames per second for each pose: hand-drawn animation needs few.
-const FPS = { idle: 3, walk: 11, trot: 16, chew: 14, swell: 24, pat: 24, lie: 20, scratch: 16, burp: 16, sleep: 4, wake: 14, sign: 6, pet: 12 };
+const FPS = { idle: 3, walk: 11, trot: 20, chew: 14, swell: 24, pat: 24, lie: 20, scratch: 16, burp: 16, sleep: 10, wake: 14, sign: 6, pet: 12, clip: 30 };
 const W = BEAR.w, H = BEAR.h, GROUND = BEAR.ground;
 
 const bear = document.getElementById('bear');
@@ -42,7 +42,7 @@ function paint() {
   const calm = scene.pose === 'idle' || scene.pose === 'sleep';
   drawBear(ctx, {
     pose: scene.pose, f: scene.fullness, from: scene.from, t, dir: scene.dir,
-    text: scene.text, food: scene.food, frame: calm ? 0 : Math.floor(++frame / Math.max(1, fps / 4)),
+    text: scene.text, food: scene.food, clip: scene.clip, frame: calm ? 0 : Math.floor(++frame / Math.max(1, fps / 4)),
   });
   if (scene.paused) return;
   let wait = 1000 / fps;

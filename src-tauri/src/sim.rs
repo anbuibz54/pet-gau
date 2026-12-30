@@ -1,6 +1,7 @@
 //! The bear's life. No windows, no OS calls: give it time and a pointer
 //! position, read back a scene. All positions are physical screen pixels.
 
+use crate::scenes::CLIPS;
 use serde::Serialize;
 
 use crate::config::Tuning;
@@ -43,6 +44,8 @@ pub enum Phase {
     Wake,
     Sign { text: String },
     Pet,
+    /// One of the Chaamna GIF scenes (ui/scenes/), for as long as the scene runs.
+    Clip { id: &'static str, seconds: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,6 +71,8 @@ pub struct Scene {
     pub x: f64,
     pub y: f64,
     pub pose: &'static str,
+    /// Which scene to draw while pose is clip.
+    pub clip: &'static str,
     /// Goes up with every new phase, so two chews in a row restart the animation.
     pub turn: u32,
     pub dir: i8,
@@ -101,6 +106,8 @@ fn belly(fullness: f64) -> f64 {
 const UPRIGHT: (f64, f64) = (118.0, 218.0);
 const LYING: (f64, f64) = (172.0, 218.0);
 const SIGN: (f64, f64) = (145.0, 342.0);
+/// Scene sprites are at most 340 wide and 300 tall.
+const CLIP_ROOM: (f64, f64) = (172.0, 300.0);
 
 pub struct Sim {
     tune: Tuning,
@@ -125,6 +132,9 @@ pub struct Sim {
     rub: f64,
     pointer: Option<(f64, f64)>,
     sign_in: f64,
+    /// Life seconds until the pet may act out a scene by itself.
+    clip_in: f64,
+    last_clip: &'static str,
     pub paused: bool,
     rng: u64,
 }
@@ -153,10 +163,13 @@ impl Sim {
             rub: 0.0,
             pointer: None,
             sign_in: 0.0,
+            clip_in: 0.0,
+            last_clip: "",
             paused: false,
             rng: seed | 1,
         };
         s.sign_in = s.next_sign();
+        s.clip_in = s.next_clip();
         if let Some(m) = s.monitors.first().copied() {
             s.x = m.x + m.w * 0.7;
             s.y = m.y + m.h - 12.0 * m.scale;
@@ -208,6 +221,32 @@ impl Sim {
 
     fn next_sign(&mut self) -> f64 {
         self.tune.sign_every_minutes * 60.0 * (0.6 + 0.8 * self.rand())
+    }
+
+    fn next_clip(&mut self) -> f64 {
+        self.tune.clip_every_seconds * (0.5 + self.rand())
+    }
+
+    /// A scene that fits how the bear feels: hungry, in between, or full and happy.
+    fn pick_clip(&mut self, moods: &[&str]) -> Option<&'static str> {
+        let all: Vec<&'static str> = CLIPS
+            .iter()
+            .filter(|c| c.id != self.last_clip && c.moods.iter().any(|m| moods.contains(m)))
+            .map(|c| c.id)
+            .collect();
+        if all.is_empty() {
+            return None;
+        }
+        Some(all[(self.rand() * all.len() as f64) as usize % all.len()])
+    }
+
+    /// Plays a scene now, wherever the bear is (tray menu and petting).
+    pub fn play(&mut self, id: &str) {
+        let Some(c) = CLIPS.iter().find(|c| c.id == id) else { return };
+        let (x, y) = self.keep_in(self.x, self.y, CLIP_ROOM);
+        (self.x, self.y) = (x, y);
+        self.last_clip = c.id;
+        self.enter(Phase::Clip { id: c.id, seconds: c.seconds });
     }
 
     fn next_burp(&mut self) -> f64 {
@@ -290,6 +329,7 @@ impl Sim {
         };
         self.follow_pointer(self.smooth, dt);
         self.sign_in -= life;
+        self.clip_in -= life;
         self.act(dt, life, message);
     }
 
@@ -311,7 +351,10 @@ impl Sim {
             self.rub += moved;
             if self.rub > 420.0 && self.phase == Phase::Idle {
                 self.rub = 0.0;
-                self.enter(Phase::Pet);
+                match self.pick_clip(&["pet"]) {
+                    Some(id) if self.rand() < 0.7 => self.play(id),
+                    _ => self.enter(Phase::Pet),
+                }
             }
             return;
         }
@@ -379,6 +422,12 @@ impl Sim {
                     let r = self.rand();
                     if let Some(text) = message(r) {
                         self.show_sign(text);
+                    }
+                } else if self.clip_in <= 0.0 {
+                    self.clip_in = self.next_clip();
+                    let moods: &[&str] = if self.fullness < 0.3 { &["hungry"] } else if self.fullness < 0.6 { &["mid", "hungry"] } else { &["happy", "mid"] };
+                    if let Some(id) = self.pick_clip(moods) {
+                        self.play(id);
                     }
                 } else if self.t > 5.0 && self.rand() < dt / 20.0 {
                     let to = self.stroll_target();
@@ -480,11 +529,19 @@ impl Sim {
             Phase::Wake if self.t >= WAKE_SECONDS => self.enter(Phase::Idle),
             Phase::Sign { .. } if self.t >= self.tune.sign_seconds => self.enter(Phase::Idle),
             Phase::Pet if self.t >= PET_SECONDS => self.enter(Phase::Idle),
+            Phase::Clip { seconds, .. } => {
+                if let Some(food) = self.nearest_food() {
+                    self.enter(Phase::Trot { food });
+                } else if self.t >= seconds {
+                    self.enter(Phase::Idle);
+                }
+            }
             _ => {}
         }
     }
 
     pub fn scene(&self) -> Scene {
+        let mut clip = "";
         let (pose, food, text) = match &self.phase {
             Phase::Idle => ("idle", "", ""),
             Phase::Walk { .. } => ("walk", "", ""),
@@ -499,11 +556,16 @@ impl Sim {
             Phase::Wake => ("wake", "", ""),
             Phase::Sign { text } => ("sign", "", text.as_str()),
             Phase::Pet => ("pet", "", ""),
+            Phase::Clip { id, .. } => {
+                clip = *id;
+                ("clip", "", "")
+            }
         };
         Scene {
             x: self.x.round(),
             y: self.y.round(),
             pose,
+            clip,
             turn: self.turn,
             dir: self.dir,
             fullness: (self.shown * 1000.0).round() / 1000.0,
@@ -557,6 +619,27 @@ mod tests {
         run(&mut s, 25.0 * 60.0, false, |_| {});
         assert!(!s.resting());
         assert!(s.fullness < 0.1);
+    }
+
+    #[test]
+    fn every_scene_has_a_sprite_and_plays_to_the_end() {
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/scenes");
+        for c in CLIPS.iter() {
+            assert!(ui.join(format!("{}.png", c.id)).exists(), "no sprite for {}", c.id);
+            let mut s = sim(0.5, false);
+            s.play(c.id);
+            assert_eq!(s.scene().pose, "clip");
+            assert_eq!(s.scene().clip, c.id);
+            run(&mut s, c.seconds + 1.0, false, |_| {});
+            assert!(!matches!(s.phase, Phase::Clip { .. }), "{} never ended", c.id);
+        }
+    }
+
+    #[test]
+    fn unknown_scene_is_ignored() {
+        let mut s = sim(0.5, false);
+        s.play("nope");
+        assert!(!matches!(s.phase, Phase::Clip { .. }));
     }
 
     #[test]
@@ -676,7 +759,7 @@ mod tests {
         for i in 0..90 {
             s.tick(1.0 / 30.0, Some((x + if i / 3 % 2 == 0 { 60.0 } else { -60.0 }, y)), &mut |_| None);
         }
-        assert_eq!(s.phase, Phase::Pet);
+        assert!(matches!(s.phase, Phase::Pet | Phase::Clip { .. }), "{:?}", s.phase);
         assert!(s.foods.is_empty());
     }
 }

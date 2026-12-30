@@ -12,12 +12,16 @@ Chạy `pet-gau.exe`, không cần cài. Bấm biểu tượng gấu ở khay h�
 |---|---|
 | Độ no | Gấu đang no bao nhiêu |
 | Giơ bảng ngay | Gấu giơ một lời nhắn |
+| Xem cảnh trong GIF | 27 cảnh Chaamna (Clap Wow, Zzz, Winter, Work, 밥, Couple…): bấm tên GIF để gấu diễn ngay |
 | Sửa lời nhắn… | Thêm, sửa, xoá lời nhắn; **Giơ thử** để xem trước |
 | Tạm dừng | Gấu đứng yên, không đói, không rơi đồ ăn |
 | Ẩn gấu | Cất gấu đi. Mở lại app hoặc bỏ dấu tích thì gấu hiện lại |
+| Pet Gấu <số bản> · build <số> | Số bản và số lần build, để biết có đang chạy nhầm bản cũ không (cũng hiện khi rê chuột lên biểu tượng) |
 | Thoát | Lưu độ no rồi đóng |
 
 Xoa chuột lên người gấu lúc nó đứng yên thì nó thích, thả tim.
+
+Khi rảnh gấu tự diễn một cảnh hợp tâm trạng: đói thì 밥, ăn rồi thì Jump/Clap, ngủ thì Zzz, được xoa thì Love/Couple. Tần suất chỉnh bằng `clip_every_seconds`. Ăn → bụng phình 4 mức → vỗ bụng vẫn như cũ. Hình các cảnh là sprite sheet trong `ui/scenes/`, dựng lại bằng `tools/build_scenes.py`.
 
 Gấu không bao giờ chặn chuột hay giành bàn phím. App không gọi mạng và không đọc phím bấm; nó chỉ hỏi Windows con trỏ đang ở đâu.
 
@@ -56,7 +60,7 @@ npm run build      # ra src-tauri\target\release\pet-gau.exe
 | `src-tauri/src/config.rs` | Các tệp trong thư mục dữ liệu |
 | `src-tauri/src/platform/` | **Chỗ duy nhất** có mã riêng cho từng hệ điều hành |
 | `src-tauri/tinh-chinh.toml`, `loi-nhan.txt` | Giá trị và lời nhắn mặc định |
-| `tools/gallery.html` | Xem mọi dáng cạnh nhau: `python -m http.server`, mở `/tools/gallery.html` |
+| `tools/gallery.html` | Xem mọi dáng cạnh nhau: `python -m http.server`, mở `/tools/gallery.html` (`?set=scenes` xem đủ 27 cảnh GIF) |
 
 ## macOS sau này
 

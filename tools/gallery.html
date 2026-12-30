@@ -5,6 +5,7 @@
 <div id="g"></div>
 <script type="module">
 import { drawBear, drawFood, FOODS } from '/ui/bear.js';
+import { CLIPS, loadClip, drawClip, clipFrame } from '/ui/scenes.js';
 await document.fonts.load('600 20px Mali', 'aạơ');
 const g = document.getElementById('g');
 function cell(label, w, h, paint, z = 1) {
@@ -17,29 +18,57 @@ const B = (label, o, w = 380, h = 240) => cell(label, w, h, (x) => drawBear(x, o
 if (set === 'all' || set === 'grow') for (const f of [0, .15, .3, .45, .6, .8, 1]) B('idle ' + f, { pose: 'idle', f, t: 1 }, 290);
 if (set === 'all' || set === 'pose') {
   for (const f of [0, .5, 1]) { B('walk ' + f, { pose: 'walk', f, t: .3 }, 290); B('trot ' + f, { pose: 'trot', f, t: .1, dir: 1 }, 290); B('chew ' + f, { pose: 'chew', f, t: .35 }, 290); }
-  for (const f of [1, .5, .1]) { B('scratch ' + f, { pose: 'scratch', f, t: .3 }); B('sleep ' + f, { pose: 'sleep', f, t: 2 }); }
+  for (const f of [1, .5, .1]) { B('scratch ' + f, { pose: 'scratch', f, t: .3 }); B('sleep ' + f, { pose: 'sleep', drawn: true, f, t: 2 }); }
   B('lie', { pose: 'lie', f: 1, t: .5 }); B('burp', { pose: 'burp', f: 1, t: .5 }); B('wake', { pose: 'wake', f: .1, t: .9 }); B('pet', { pose: 'pet', f: .4, t: 1.2 });
   const long = 'Vợ ơi, uống nước đi nhé! Chiều nay anh về sớm nấu cơm cho em, nhớ nghỉ mắt một chút nha';
   B('sign', { pose: 'sign', f: .5, t: 1, text: 'Yêu vợ nhất trên đời!' }, 320, 330); B('sign', { pose: 'sign', f: 0, t: 1, text: long }, 320, 330); B('sign', { pose: 'sign', f: 1, t: 1, text: 'Nhớ em' }, 320, 330);
   for (const k of FOODS) cell(k, 70, 70, (x) => drawFood(x, k));
 }
 if (set === 'sign') for (const [i, text] of ['iu vợ nhìu', 'vợ iu dễ huông', 'siu iu vợ nuôn'].entries()) B(text, { pose: 'sign', f: i / 2, t: 1, text }, 330, 300);
-if (set === 'compare') {   // the GIF's own frame beside each pose, same scale
-  document.body.style.background = '#fff';
-  const im = new Image(); im.src = '/reference/bear.gif'; await im.decode();
-  const Z = 1.5, gif = () => { const b = document.createElement('div'); b.style.flexBasis = '100%'; g.append(b); cell('gif gốc', 200, 226, (x) => { x.imageSmoothingEnabled = false; x.drawImage(im, -180, -306); }, Z); };
-  const P = (label, o, w = 262, h = 226) => cell(label, w, h, (x) => drawBear(x, o), Z);
-  gif(); P('no căng (giống gif)', { pose: 'idle', f: 1, t: 3 }); P('vỗ bụng', { pose: 'idle', f: 1, t: .35 }); P('gầy nhom', { pose: 'idle', f: 0, t: 1 }); P('đói', { pose: 'idle', f: .2, t: 1 });
-  gif(); P('lưng lửng', { pose: 'idle', f: .45, t: 3 }); P('gần no', { pose: 'idle', f: .75, t: 3 }); P('đi', { pose: 'walk', f: 0, t: .3 }); P('chạy tới đồ ăn', { pose: 'trot', f: .4, t: .1, dir: 1 });
-  gif(); P('nhai', { pose: 'chew', f: .1, t: .35 }); P('nhai', { pose: 'chew', f: .5, t: .35, food: 'strawberry' }); P('đi, no căng', { pose: 'walk', f: 1, t: .3 }); P('được xoa', { pose: 'pet', f: .5, t: 1.2 }, 262, 260);
-  gif(); P('gãi bụng', { pose: 'scratch', f: 1, t: .4 }, 344); P('ợ', { pose: 'burp', f: 1, t: .6 }, 344); P('ngủ', { pose: 'sleep', f: .8, t: 2 }, 344); P('ngủ dậy', { pose: 'wake', f: .1, t: .9 }, 262);
-  gif(); P('giơ bảng', { pose: 'sign', f: 0, t: 1, text: 'iu vợ nhìu' }, 262, 300); P('giơ bảng', { pose: 'sign', f: .5, t: 1, text: 'vợ iu dễ huông' }, 262, 300); P('giơ bảng', { pose: 'sign', f: 1, t: 1, text: 'siu iu vợ nuôn' }, 262, 300);
+if (set === 'chaamna') {   // keyframes taken from the Chaamna GIFs, interpolated in code
+  const S = (n, dt, o, l, w = 290) => { for (let i = 0; i < n; i++) cell(`${l} ${(i * dt).toFixed(2)}`, w, 240, (x) => drawBear(x, { ...o, t: i * dt })); };
+  S(16, .15, { pose: 'pet', f: .4 }, 'clap + má');
+  S(6, .08, { pose: 'trot', f: .4, dir: 1 }, 'nhảy');
+  S(5, .45, { pose: 'wake', f: .1 }, 'ngáp', 262);
+  for (const f of [0, .3, .6, 1]) S(1, 0, { pose: 'idle', f, t: 1 }, 'bụng ' + f);
 }
-if (set === 'fit') { document.body.style.margin = 0; g.innerHTML = ''; const c = document.createElement('canvas'); c.width = c.height = 360; g.append(c); const x = c.getContext('2d'); x.translate(180, 306); drawBear(x, { pose: 'idle', f: 1, t: 3 }); }
+if (set === 'scenes') {   // every GIF scene, labelled with the original file name; sprites load one at a time
+  g.style.cssText = 'display:grid;grid-template-columns:repeat(6,300px);gap:6px';
+  for (const c of CLIPS) {
+    const f = document.createElement('figure'), cv = document.createElement('canvas');
+    cv.width = 300; cv.height = 280; f.append(cv, `${c.gif.replace(/ Sticker/, '')} | ${c.label} | ${c.n}f ${c.seconds}s | ${c.moods.join(',')}`);
+    f.style.cssText = 'font:11px sans-serif;border:1px solid #ddd'; g.append(f);
+    const img = new Image(); img.src = `/ui/scenes/${c.id}.png`;   // own image per cell: the app keeps only a few sheets at once
+    img.onload = () => {
+      const x = cv.getContext('2d'), i = Math.min(c.n - 1, Math.floor(c.n / 3)), k = Math.min(1, 255 / c.h, 290 / c.w) ;
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(img, (i % c.cols) * c.w, Math.floor(i / c.cols) * c.h, c.w, c.h, 150 - c.w * k / 2, 270 - c.h * k, c.w * k, c.h * k);
+    };  }
+}
+if (set === 'bellies') for (const f of [0, .25, .5, .75, 1]) B('bụng ' + f, { pose: 'idle', f, t: 1 }, 290);
+if (set === 'match') {   // GIF frame (left, 1 unit = 1 sprite px) against the drawn bear (right), same ground line
+  const ref = async (id, i, label) => {
+    const c = CLIPS.find((k) => k.id === id), img = new Image(); img.src = `/ui/scenes/${id}.png`; await img.decode();
+    cell(label, 344, 330, (x) => x.drawImage(img, (i % c.cols) * c.w, Math.floor(i / c.cols) * c.h, c.w, c.h, -c.w / 2, -c.h + 14, c.w, c.h));
+  };
+  await ref('jump', 0, 'GIF Jump #0'); B('idle f0', { pose: 'idle', f: 0, t: 1 }, 344, 330); B('walk f0', { pose: 'walk', f: 0, t: .3 }, 344, 330); B('trot f0', { pose: 'trot', f: 0, t: .1, dir: 1 }, 344, 330);
+  await ref('go_wave', 0, 'GIF Go #0'); B('idle f.5', { pose: 'idle', f: .5, t: 1 }, 344, 330); B('walk f.5', { pose: 'walk', f: .5, t: .3 }, 344, 330); B('trot f.5', { pose: 'trot', f: .5, t: .1, dir: 1 }, 344, 330);
+  await ref('belly', 0, 'GIF 뱃살 #0'); B('idle f1', { pose: 'idle', f: 1, t: 1 }, 344, 330); B('walk f1', { pose: 'walk', f: 1, t: .3 }, 344, 330); B('trot f1', { pose: 'trot', f: 1, t: .1, dir: 1 }, 344, 330);
+}
+if (set === 'gait') {   // 8 frames of walk and of run, facing left and right; the GIF bear for reference first
+  const S = (kind, dir, f) => { for (let i = 0; i < 8; i++) B(`${kind} ${dir < 0 ? '←' : '→'} ${i}`, { pose: kind, f, t: 1 + i / 8 / (kind === 'walk' ? 1.25 : 2.4), dir }, 240, 300); };
+  const ref = async (id, i, label) => {
+    const c = CLIPS.find((k) => k.id === id), img = new Image(); img.src = `/ui/scenes/${id}.png`; await img.decode();
+    cell(label, 240, 300, (x) => x.drawImage(img, (i % c.cols) * c.w, Math.floor(i / c.cols) * c.h, c.w, c.h, -c.w / 2, -c.h + 14, c.w, c.h));
+  };
+  await ref('jump', 0, 'GIF Jump #0'); await ref('jump', 4, 'GIF Jump #4'); await ref('go_wave', 0, 'GIF Go #0'); await ref('smile', 0, 'GIF Smile #0');
+  B('idle', { pose: 'idle', f: 0, t: 1 }, 240, 300); B('idle f.5', { pose: 'idle', f: .5, t: 1 }, 240, 300); B('idle f1', { pose: 'idle', f: 1, t: 1 }, 240, 300); B('hungry', { pose: 'idle', f: 0, t: 1 }, 240, 300);
+  S('walk', -1, 0); S('walk', 1, 0); S('trot', -1, 0); S('trot', 1, 0); S('trot', -1, 1);
+} if (set === 'fit') { document.body.style.margin = 0; g.innerHTML = ''; const c = document.createElement('canvas'); c.width = c.height = 360; g.append(c); const x = c.getContext('2d'); x.translate(180, 306); drawBear(x, { pose: 'idle', f: 1, t: 3 }); }
 if (set === 'strip') {   // frames of the lying states in order
   const S = (n, dt, o, l) => { for (let i = 0; i < n; i++) cell(`${l} ${(i * dt).toFixed(2)}`, 344, 200, (x) => drawBear(x, { f: 1, ...o, t: i * dt })); };
   S(10, .1, { pose: 'lie' }, 'lie'); S(15, 1 / 15, { pose: 'scratch' }, 'gãi'); S(10, .14, { pose: 'burp' }, 'ợ'); S(5, .9, { pose: 'sleep' }, 'ngủ');
-  for (const f of [.7, .4, .15]) S(1, 0, { pose: 'sleep', f }, 'ngủ ' + f); S(2, .12, { pose: 'wake', f: .1 }, 'dậy'); }
+  for (const f of [.7, .4, .15]) S(1, 0, { pose: 'sleep', drawn: true, f }, 'ngủ ' + f); S(2, .12, { pose: 'wake', f: .1 }, 'dậy'); }
 if (set === 'swell') {   // eat -> belly grows in steps -> pat -> back to idle, frame by frame
   const S = (n, dt, o, l) => { for (let i = 0; i < n; i++) cell(`${l} ${(i * dt).toFixed(2)}`, 290, 300, (x) => drawBear(x, { ...o, t: i * dt })); };
   for (const [from, f] of [[0, .25], [.25, .5], [.5, .75], [.75, 1]]) {

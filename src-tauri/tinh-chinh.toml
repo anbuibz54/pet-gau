@@ -36,6 +36,10 @@ sign_every_minutes = 12
 # Giơ trong bao nhiêu giây.
 sign_seconds = 9
 
+# --- Cảnh trong GIF Chaamna ---
+# Trung bình bao nhiêu giây gấu tự diễn một cảnh (lạnh, làm việc, nhảy…) khi rảnh.
+clip_every_seconds = 60
+
 # --- Hình ---
 # Cỡ của gấu. 1 = cao khoảng 185 điểm ảnh.
 size = 0.8

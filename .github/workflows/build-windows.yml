@@ -20,6 +20,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          PETGAU_BUILD: ${{ github.run_number }}-${{ github.sha }}
       - name: Package
         shell: pwsh
         run: |
